@@ -19,6 +19,16 @@ bool position(Vec3& out);
 bool basis(Vec3& x_axis, Vec3& z_axis);
 void horizontal(const Vec3& v, float& a, float& b);
 
+#ifdef __APPLE__
+struct Vehicle {
+  float a = 0, b = 0;
+  float xa = 0, xb = 0, za = 0, zb = 0;
+  bool trailer = false;
+};
+
+std::vector<Vehicle> vehicles();
+#endif
+
 #ifdef _WIN32
 enum class Phase { Idle, Driving, Stationary };
 

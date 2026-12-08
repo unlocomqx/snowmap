@@ -1,5 +1,7 @@
 #include "terrain.h"
 
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -10,6 +12,7 @@
 #include <vector>
 
 #include "config.h"
+#include "gamewaypoints.h"
 #include "levelmap.h"
 #include "log.h"
 #include "minimap.h"
@@ -148,12 +151,14 @@ void build(id<MTLDevice> device, std::shared_ptr<const Terrain> terrain) {
   if (levelmap::load(device, t.heights.data(), w, h, lm)) {
     textures::use_texture(lm.texture, fp);
     publish(terrain);
+    gamewaypoints::set_level(lm.level);
     char buf[160];
     snprintf(buf, sizeof buf, "colour map from %s, %.0f x %.0f m", lm.level.c_str(), hm.size_x, hm.size_z);
     set_status(buf);
     LOG("terrain: %s (fp %016llx)", buf, static_cast<unsigned long long>(fp));
     return;
   }
+  gamewaypoints::set_level({});
   const float scale = hm.max_height / 255.0f;
   uint8_t lo = 255, hi = 0;
   for (uint8_t v : t.heights) {
@@ -311,6 +316,7 @@ void solve_orientation() {
 
 void update(id<MTLDevice> device) {
   solve_orientation();
+  gamewaypoints::poll();
   if (busy) return;
   HeightMap hm;
   if (!read_height_map(hm)) {
@@ -335,6 +341,10 @@ void update(id<MTLDevice> device) {
   fp = fnv(&hm.origin_x, sizeof(float) * 4, fp);
   fp = fnv(heights.data(), heights.size(), fp);
   built = key;
+  {
+    std::lock_guard lock(terrain_mtx);
+    if (current && current->fp == fp) return;
+  }
   busy = true;
   set_status("building map...");
   auto terrain = std::make_shared<Terrain>();
@@ -350,6 +360,10 @@ void update(id<MTLDevice> device) {
     }
     busy = false;
   });
+}
+
+void shutdown() {
+  for (int i = 0; busy && i < 500; ++i) usleep(10000);
 }
 
 void reset_calibration() {

@@ -9,6 +9,10 @@
 #include "textures.h"
 #include "tracker.h"
 
+#ifdef __APPLE__
+#include "gamewaypoints.h"
+#endif
+
 namespace snowmap::minimap {
 
 MapPoint to_uv(float a, float b, const MapCalibration& cal) {
@@ -125,21 +129,39 @@ void update_heading(float wa, float wb, const MapPoint& uv, const MapCalibration
   last_wb = wb;
 }
 
-void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, float a, float b, ImVec2 center, float size,
-                    float half, float rot, ImU32 alpha) {
+ImVec2 marker_pos(const Waypoint& w, const MapCalibration& cal, const MapPoint& uv, ImVec2 center, float size, float half,
+                  float rot, bool& inside) {
   const float limit = size * 0.5f - 7.0f;
+  MapPoint p = to_uv(w.a, w.b, cal);
+  ImVec2 d = rotate({(p.u - uv.u) / half * size * 0.5f, (p.v - uv.v) / half * size * 0.5f}, -rot);
+  float m = std::max(std::fabs(d.x), std::fabs(d.y));
+  inside = m <= limit;
+  if (!inside) {
+    d.x *= limit / m;
+    d.y *= limit / m;
+  }
+  return {center.x + d.x, center.y + d.y};
+}
+
+void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const std::vector<Waypoint>& game, const MapPoint& uv, float a,
+                    float b, ImVec2 center, float size, float half, float rot, ImU32 alpha) {
   float nearest = -1.0f;
+  auto track = [&](const Waypoint& w) {
+    float dist = std::hypot(w.a - a, w.b - b);
+    if (nearest < 0 || dist < nearest) nearest = dist;
+  };
+  for (const auto& w : game) {
+    bool inside;
+    ImVec2 c = marker_pos(w, cal, uv, center, size, half, rot, inside);
+    float r = inside ? 6.0f : 4.5f;
+    dl->AddCircleFilled(c, r, inside ? IM_COL32(255, 140, 30, alpha) : IM_COL32(255, 140, 30, alpha / 2));
+    dl->AddCircle(c, r, IM_COL32(10, 10, 10, alpha), 0, 1.0f);
+    track(w);
+  }
   for (size_t i = 0; i < cal.waypoints.size(); ++i) {
     const auto& w = cal.waypoints[i];
-    MapPoint p = to_uv(w.a, w.b, cal);
-    ImVec2 d = rotate({(p.u - uv.u) / half * size * 0.5f, (p.v - uv.v) / half * size * 0.5f}, -rot);
-    float m = std::max(std::fabs(d.x), std::fabs(d.y));
-    bool inside = m <= limit;
-    if (!inside) {
-      d.x *= limit / m;
-      d.y *= limit / m;
-    }
-    ImVec2 c{center.x + d.x, center.y + d.y};
+    bool inside;
+    ImVec2 c = marker_pos(w, cal, uv, center, size, half, rot, inside);
     float r = inside ? 6.0f : 4.5f;
     ImVec2 pts[4] = {{c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r}, {c.x - r, c.y}};
     dl->AddConvexPolyFilled(pts, 4, inside ? IM_COL32(60, 200, 255, alpha) : IM_COL32(60, 200, 255, alpha / 2));
@@ -147,8 +169,7 @@ void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const MapPoint& u
     char label[8];
     snprintf(label, sizeof label, "%zu", i + 1);
     dl->AddText({c.x + r + 2.0f, c.y - 7.0f}, IM_COL32(255, 255, 255, alpha), label);
-    float dist = std::hypot(w.a - a, w.b - b);
-    if (nearest < 0 || dist < nearest) nearest = dist;
+    track(w);
   }
   if (nearest >= 0) {
     char text[32];
@@ -162,6 +183,44 @@ void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const MapPoint& u
     dl->AddText(pos, IM_COL32(255, 255, 255, 255), text);
   }
 }
+
+#ifdef __APPLE__
+void draw_vehicles(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, ImVec2 center, float size, float half, float rot,
+                   ImU32 alpha) {
+  const float limit = size * 0.5f - 6.0f;
+  for (const auto& v : tracker::vehicles()) {
+    MapPoint p = to_uv(v.a, v.b, cal);
+    ImVec2 d = rotate({(p.u - uv.u) / half * size * 0.5f, (p.v - uv.v) / half * size * 0.5f}, -rot);
+    if (std::fabs(d.x) > limit || std::fabs(d.y) > limit) continue;
+    ImVec2 c{center.x + d.x, center.y + d.y};
+    ImU32 outline = IM_COL32(10, 10, 10, alpha);
+    if (v.trailer) {
+      const float r = 4.0f;
+      dl->AddRectFilled({c.x - r, c.y - r}, {c.x + r, c.y + r}, IM_COL32(190, 120, 255, alpha), 1.0f);
+      dl->AddRect({c.x - r, c.y - r}, {c.x + r, c.y + r}, outline, 1.0f, 0, 1.0f);
+      continue;
+    }
+    const float r = 5.5f;
+    dl->AddCircleFilled(c, r, IM_COL32(80, 220, 110, alpha));
+    dl->AddCircle(c, r, outline, 0, 1.0f);
+    if (locked_axis < 0) continue;
+    float da = locked_axis < 2 ? v.xa : v.za, db = locked_axis < 2 ? v.xb : v.zb;
+    if (locked_axis & 1) {
+      da = -da;
+      db = -db;
+    }
+    float len = std::hypot(da, db);
+    if (len < 1e-4f) continue;
+    MapPoint q = to_uv(v.a + da / len * 10.0f, v.b + db / len * 10.0f, cal);
+    ImVec2 dir = rotate({q.u - p.u, q.v - p.v}, -rot);
+    float dl2 = std::hypot(dir.x, dir.y);
+    if (dl2 < 1e-9f) continue;
+    dir = {dir.x / dl2, dir.y / dl2};
+    dl->AddLine(c, {c.x + dir.x * (r + 4.0f), c.y + dir.y * (r + 4.0f)}, outline, 3.0f);
+    dl->AddLine(c, {c.x + dir.x * (r + 3.0f), c.y + dir.y * (r + 3.0f)}, IM_COL32(80, 220, 110, alpha), 1.5f);
+  }
+}
+#endif
 
 void draw_arrow(ImDrawList* dl, ImVec2 c, float angle, float size) {
   ImVec2 pts[4] = {{0, -size}, {size * 0.6f, size * 0.7f}, {0, size * 0.35f}, {-size * 0.6f, size * 0.7f}};
@@ -258,7 +317,12 @@ void draw() {
     }
     dl->AddImageQuad(ImTextureRef(tex), screen[0], screen[1], screen[2],
                      screen[3], uvs[0], uvs[1], uvs[2], uvs[3], IM_COL32(255, 255, 255, alpha));
-    draw_waypoints(dl, cal, uv, a, b, center, size, half, rot, alpha);
+#ifdef __APPLE__
+    draw_vehicles(dl, cal, uv, center, size, half, rot, alpha);
+    draw_waypoints(dl, cal, gamewaypoints::current(), uv, a, b, center, size, half, rot, alpha);
+#else
+    draw_waypoints(dl, cal, {}, uv, a, b, center, size, half, rot, alpha);
+#endif
     if (c.show_player_arrow) draw_arrow(dl, center, c.rotate_with_player ? 0.0f : heading_rad, std::max(7.0f, size * 0.035f));
   } else {
     const char* msg = !tex ? "No map texture\nPress F7 to pick one" : "No truck position\nPress F7 to find it";
