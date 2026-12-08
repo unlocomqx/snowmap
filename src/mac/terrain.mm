@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "config.h"
+#include "levelmap.h"
 #include "log.h"
 #include "minimap.h"
 #include "platform.h"
@@ -121,11 +122,38 @@ float height_at(const Terrain& t, float x, float z, bool& inside) {
   return (a + (b - a) * fz) * hm.max_height / 255.0f;
 }
 
+void publish(std::shared_ptr<const Terrain> terrain) {
+  MapCalibration cal;
+  if (!find_calibration(terrain->fp, cal)) {
+    cal.world_size = terrain->extent;
+    cal.center_x = terrain->cx;
+    cal.center_y = terrain->cz;
+    cal.flip_x = false;
+    cal.flip_y = true;
+    cal.rotation = 0;
+    set_calibration(terrain->fp, cal);
+    save_calibrations();
+  }
+  std::lock_guard lock(terrain_mtx);
+  current = std::move(terrain);
+}
+
 void build(id<MTLDevice> device, std::shared_ptr<const Terrain> terrain) {
   const Terrain& t = *terrain;
   const HeightMap& hm = t.hm;
   const uint32_t w = hm.width, h = hm.height;
   const uint64_t fp = t.fp;
+
+  levelmap::Result lm;
+  if (levelmap::load(device, t.heights.data(), w, h, lm)) {
+    textures::use_texture(lm.texture, fp);
+    publish(terrain);
+    char buf[160];
+    snprintf(buf, sizeof buf, "colour map from %s, %.0f x %.0f m", lm.level.c_str(), hm.size_x, hm.size_z);
+    set_status(buf);
+    LOG("terrain: %s (fp %016llx)", buf, static_cast<unsigned long long>(fp));
+    return;
+  }
   const float scale = hm.max_height / 255.0f;
   uint8_t lo = 255, hi = 0;
   for (uint8_t v : t.heights) {
@@ -141,7 +169,7 @@ void build(id<MTLDevice> device, std::shared_ptr<const Terrain> terrain) {
   std::vector<float> field(static_cast<size_t>(n) * n);
   std::vector<uint8_t> inside_mask(field.size());
   for (uint32_t j = 0; j < n; ++j) {
-    float z = cz - extent * 0.5f + (j + 0.5f) * step;
+    float z = cz + extent * 0.5f - (j + 0.5f) * step;
     for (uint32_t i = 0; i < n; ++i) {
       float x = cx - extent * 0.5f + (i + 0.5f) * step;
       bool in;
@@ -179,22 +207,8 @@ void build(id<MTLDevice> device, std::shared_ptr<const Terrain> terrain) {
     }
   }
 
-  MapCalibration cal;
-  if (!find_calibration(fp, cal)) {
-    cal.world_size = extent;
-    cal.center_x = cx;
-    cal.center_y = cz;
-    cal.flip_x = false;
-    cal.flip_y = false;
-    cal.rotation = 0;
-    set_calibration(fp, cal);
-    save_calibrations();
-  }
   textures::use_generated(device, rgba.data(), n, fp);
-  {
-    std::lock_guard lock(terrain_mtx);
-    current = terrain;
-  }
+  publish(terrain);
 
   char buf[160];
   snprintf(buf, sizeof buf, "map %ux%u from %ux%u heightmap, %.0f x %.0f m, heights %.0f-%.0f m", n, n, w, h, hm.size_x,
@@ -216,7 +230,7 @@ float orientation_error(const Terrain& t, const MapCalibration& cal, float& offs
   for (const Sample& s : samples) {
     minimap::MapPoint uv = minimap::to_uv(s.a, s.b, cal);
     bool inside;
-    float h = height_at(t, t.cx + (uv.u - 0.5f) * t.extent, t.cz + (uv.v - 0.5f) * t.extent, inside);
+    float h = height_at(t, t.cx + (uv.u - 0.5f) * t.extent, t.cz - (uv.v - 0.5f) * t.extent, inside);
     if (inside) r.push_back(s.y - h);
   }
   if (r.size() < samples.size() * 8 / 10) return INFINITY;
@@ -246,11 +260,17 @@ void solve_orientation() {
   float y = cfg().up_axis == 2 ? p.z : p.y;
   if (!samples.empty() && std::hypot(a - samples.back().a, b - samples.back().b) < 10.0f) return;
   samples.push_back({a, b, y});
-  if (samples.size() == 1) LOG("terrain: truck at %.1f, %.1f, height %.1f", a, b, y);
+  LOG("terrain: sample %zu truck at %.1f, %.1f, height %.1f", samples.size(), a, b, y);
   if (samples.size() < 15) return;
+  auto [lo, hi] = std::minmax_element(samples.begin(), samples.end(), [](const Sample& x, const Sample& y) { return x.y < y.y; });
+  if (hi->y - lo->y < 4.0f && samples.size() < 80) return;
 
   MapCalibration base;
   if (!find_calibration(t->fp, base)) return;
+  MapCalibration geo = base;
+  geo.world_size = t->extent;
+  geo.center_x = t->cx;
+  geo.center_y = t->cz;
   struct Result {
     MapCalibration cal;
     float err, offset;
@@ -258,11 +278,12 @@ void solve_orientation() {
   std::vector<Result> results;
   for (int flip = 0; flip < 2; ++flip) {
     for (int rot = 0; rot < 4; ++rot) {
-      Result r{base, 0, 0};
+      Result r{geo, 0, 0};
       r.cal.flip_x = flip;
-      r.cal.flip_y = false;
+      r.cal.flip_y = true;
       r.cal.rotation = rot;
       r.err = orientation_error(*t, r.cal, r.offset);
+      if (std::fabs(r.offset) > 6.0f) r.err = INFINITY;
       results.push_back(r);
     }
   }
@@ -278,7 +299,8 @@ void solve_orientation() {
     LOG("terrain: orientation inconclusive after %zu samples", samples.size());
     return;
   }
-  if (base.flip_x != best.cal.flip_x || base.flip_y != best.cal.flip_y || base.rotation != best.cal.rotation) {
+  if (base.flip_x != best.cal.flip_x || base.flip_y != best.cal.flip_y || base.rotation != best.cal.rotation ||
+      base.world_size != best.cal.world_size || base.center_x != best.cal.center_x || base.center_y != best.cal.center_y) {
     set_calibration(t->fp, best.cal);
     save_calibrations();
   }
@@ -308,7 +330,7 @@ void update(id<MTLDevice> device) {
   LOG("terrain: heightmap %ux%u origin %.1f,%.1f size %.1f x %.1f max %.1f", hm.width, hm.height, hm.origin_x, hm.origin_z,
       hm.size_x, hm.size_z, hm.max_height);
   std::vector<uint8_t> heights(hm.data, hm.data + static_cast<size_t>(hm.width) * hm.height);
-  uint64_t fp = 0x9e3779b97f4a7c15ull;
+  uint64_t fp = 0x9e3779b97f4a7c16ull;
   fp = fnv(&hm.width, sizeof hm.width * 2, fp);
   fp = fnv(&hm.origin_x, sizeof(float) * 4, fp);
   fp = fnv(heights.data(), heights.size(), fp);
@@ -328,6 +350,26 @@ void update(id<MTLDevice> device) {
     }
     busy = false;
   });
+}
+
+void reset_calibration() {
+  std::shared_ptr<const Terrain> t;
+  {
+    std::lock_guard lock(terrain_mtx);
+    t = current;
+  }
+  if (!t) return;
+  MapCalibration cal;
+  find_calibration(t->fp, cal);
+  cal.world_size = t->extent;
+  cal.center_x = t->cx;
+  cal.center_y = t->cz;
+  cal.flip_x = false;
+  cal.flip_y = true;
+  cal.rotation = 0;
+  set_calibration(t->fp, cal);
+  save_calibrations();
+  solved_fp = 0;
 }
 
 std::string status() {

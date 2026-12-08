@@ -46,7 +46,7 @@ elseif(APPLE)
   set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
   add_library(snowmap SHARED ${COMMON}
-    src/mac/main.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
+    src/mac/main.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/levelmap.mm src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
   target_include_directories(snowmap PRIVATE src src/mac third_party/json)
   target_compile_options(snowmap PRIVATE -Wall -Wextra -fvisibility=hidden $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
   target_link_libraries(snowmap PRIVATE imgui "-framework Foundation" "-framework AppKit" "-framework Metal"

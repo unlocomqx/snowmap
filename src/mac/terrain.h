@@ -10,4 +10,5 @@ namespace snowmap::terrain {
 void update(id<MTLDevice> device);
 #endif
 std::string status();
+void reset_calibration();
 }  // namespace snowmap::terrain

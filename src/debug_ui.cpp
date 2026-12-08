@@ -121,7 +121,10 @@ void map_tab() {
     changed |= ImGui::Combo("Rotation", &cal.rotation, rots, 4);
     if (changed) set_calibration(fp, cal);
     if (ImGui::Button("Save calibration")) save_calibrations();
-#ifndef __APPLE__
+#ifdef __APPLE__
+    ImGui::SameLine();
+    if (ImGui::Button("Reset calibration")) terrain::reset_calibration();
+#else
     ImGui::SameLine();
     if (ImGui::Button("Drop texture")) textures::unselect();
 #endif

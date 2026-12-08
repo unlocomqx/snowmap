@@ -53,7 +53,10 @@ void use_generated(id<MTLDevice> device, const uint8_t* rgba, uint32_t size, uin
   [blit endEncoding];
   [cb commit];
   [cb waitUntilCompleted];
+  use_texture(tex, fingerprint);
+}
 
+void use_texture(id<MTLTexture> tex, uint64_t fingerprint) {
   std::lock_guard lock(mtx);
   bury();
   map_tex = tex;

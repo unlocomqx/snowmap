@@ -7,7 +7,7 @@
 namespace snowmap {
 
 struct Config {
-  int anchor = 3;
+  int anchor = 1;
   float position_x = 20.0f;
   float position_y = 20.0f;
   float size_px = 320.0f;
