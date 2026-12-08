@@ -41,8 +41,29 @@ On first run the mod creates `Bin\SnowMap\` with `options.json` and `snowmap.log
 | F6 | Reload `options.json` |
 | F7 | Debug window |
 | `+` / `-` | Zoom |
+| F8 | Drop a waypoint at the truck |
+| F9 | Clear the waypoints on this map |
 
 Keys are Windows virtual-key codes in `options.json`.
+
+Waypoints are the mod's own markers, saved per map in `maps.json`. The game's own map waypoint isn't read.
+Off-screen waypoints stick to the minimap edge, and the distance to the nearest one is shown at the bottom.
+
+### Gamepad
+
+The `pad_*` options take XInput button bitmasks, and 0 turns a binding off (all are off by default).
+`pad_modifier_btn` must be held for the other pad bindings to fire. This keeps them from clashing with game
+controls. For example, hold Back (`32`) and press D-pad Up (`1`) to toggle the minimap:
+
+```json
+"pad_modifier_btn": 32,
+"pad_toggle_btn": 1,
+"pad_zoom_in_btn": 8,
+"pad_zoom_out_btn": 4,
+"pad_waypoint_btn": 2
+```
+
+Buttons: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 Up=1 Down=2 Left=4 Right=8.
 
 ## Build (macOS or Linux, cross-compile)
 

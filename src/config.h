@@ -20,6 +20,16 @@ struct Config {
   int debug_key = 0x76;
   int zoom_in_key = 0xBB;
   int zoom_out_key = 0xBD;
+  int waypoint_key = 0x77;
+  int clear_waypoints_key = 0x78;
+
+  int pad_modifier_btn = 0;
+  int pad_toggle_btn = 0;
+  int pad_debug_btn = 0;
+  int pad_zoom_in_btn = 0;
+  int pad_zoom_out_btn = 0;
+  int pad_waypoint_btn = 0;
+  int pad_clear_waypoints_btn = 0;
 
   int min_capture_size_px = 1024;
   int max_capture_size_px = 8192;
@@ -29,6 +39,11 @@ struct Config {
   std::vector<int32_t> position_chain;
 };
 
+struct Waypoint {
+  float a = 0;
+  float b = 0;
+};
+
 struct MapCalibration {
   float world_size = 2048.0f;
   float center_x = 0.0f;
@@ -36,6 +51,7 @@ struct MapCalibration {
   bool flip_x = false;
   bool flip_y = true;
   int rotation = 0;
+  std::vector<Waypoint> waypoints;
 };
 
 Config& cfg();

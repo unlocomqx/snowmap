@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include "config.h"
 #include "imgui.h"
@@ -23,12 +24,21 @@ ImVec2 rotate(ImVec2 p, float a) {
   return {p.x * c - p.y * s, p.x * s + p.y * c};
 }
 
-MapCalibration calibration() {
+uint64_t current_fp() {
   uint64_t fp = 0;
   textures::current(&fp);
+  return fp;
+}
+
+MapCalibration calibration() {
   MapCalibration cal;
-  find_calibration(fp, cal);
+  find_calibration(current_fp(), cal);
   return cal;
+}
+
+void store(uint64_t fp, const MapCalibration& cal) {
+  set_calibration(fp, cal);
+  if (fp) save_calibrations();
 }
 
 MapPoint to_uv(float a, float b, const MapCalibration& cal) {
@@ -63,6 +73,44 @@ void update_heading(float wa, float wb, const MapPoint& uv) {
   last_wb = wb;
 }
 
+void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, float a, float b, ImVec2 center, float size,
+                    float half, float rot, ImU32 alpha) {
+  const float limit = size * 0.5f - 7.0f;
+  float nearest = -1.0f;
+  for (size_t i = 0; i < cal.waypoints.size(); ++i) {
+    const auto& w = cal.waypoints[i];
+    MapPoint p = to_uv(w.a, w.b, cal);
+    ImVec2 d = rotate({(p.u - uv.u) / half * size * 0.5f, (p.v - uv.v) / half * size * 0.5f}, -rot);
+    float m = std::max(std::fabs(d.x), std::fabs(d.y));
+    bool inside = m <= limit;
+    if (!inside) {
+      d.x *= limit / m;
+      d.y *= limit / m;
+    }
+    ImVec2 c{center.x + d.x, center.y + d.y};
+    float r = inside ? 6.0f : 4.5f;
+    ImVec2 pts[4] = {{c.x, c.y - r}, {c.x + r, c.y}, {c.x, c.y + r}, {c.x - r, c.y}};
+    dl->AddConvexPolyFilled(pts, 4, inside ? IM_COL32(60, 200, 255, alpha) : IM_COL32(60, 200, 255, alpha / 2));
+    dl->AddPolyline(pts, 4, IM_COL32(10, 10, 10, alpha), ImDrawFlags_Closed, 1.0f);
+    char label[8];
+    snprintf(label, sizeof label, "%zu", i + 1);
+    dl->AddText({c.x + r + 2.0f, c.y - 7.0f}, IM_COL32(255, 255, 255, alpha), label);
+    float dist = std::hypot(w.a - a, w.b - b);
+    if (nearest < 0 || dist < nearest) nearest = dist;
+  }
+  if (nearest >= 0) {
+    char text[32];
+    if (nearest >= 1000.0f)
+      snprintf(text, sizeof text, "WP %.1f km", nearest / 1000.0f);
+    else
+      snprintf(text, sizeof text, "WP %.0f m", nearest);
+    ImVec2 ts = ImGui::CalcTextSize(text);
+    ImVec2 pos{center.x - ts.x * 0.5f, center.y + size * 0.5f - ts.y - 4.0f};
+    dl->AddRectFilled({pos.x - 4, pos.y - 1}, {pos.x + ts.x + 4, pos.y + ts.y + 1}, IM_COL32(0, 0, 0, 160), 3.0f);
+    dl->AddText(pos, IM_COL32(255, 255, 255, 255), text);
+  }
+}
+
 void draw_arrow(ImDrawList* dl, ImVec2 c, float angle, float size) {
   ImVec2 pts[4] = {{0, -size}, {size * 0.6f, size * 0.7f}, {0, size * 0.35f}, {-size * 0.6f, size * 0.7f}};
   for (auto& p : pts) {
@@ -80,6 +128,36 @@ void toggle() { shown = !shown; }
 bool visible() { return shown; }
 float heading() { return heading_rad; }
 
+MapPoint world_to_uv(float a, float b) { return to_uv(a, b, calibration()); }
+
+void add_waypoint() {
+  tracker::Vec3 p;
+  if (!tracker::position(p)) return;
+  float a, b;
+  tracker::horizontal(p, a, b);
+  uint64_t fp = current_fp();
+  MapCalibration cal;
+  find_calibration(fp, cal);
+  cal.waypoints.push_back({a, b});
+  store(fp, cal);
+}
+
+void clear_waypoints() {
+  uint64_t fp = current_fp();
+  MapCalibration cal;
+  if (!find_calibration(fp, cal) || cal.waypoints.empty()) return;
+  cal.waypoints.clear();
+  store(fp, cal);
+}
+
+void remove_waypoint(size_t index) {
+  uint64_t fp = current_fp();
+  MapCalibration cal;
+  if (!find_calibration(fp, cal) || index >= cal.waypoints.size()) return;
+  cal.waypoints.erase(cal.waypoints.begin() + static_cast<std::ptrdiff_t>(index));
+  store(fp, cal);
+}
+
 bool player_uv(MapPoint& out) {
   tracker::Vec3 p;
   if (!tracker::position(p)) return false;
@@ -94,8 +172,8 @@ void draw() {
   bool have_pos = tracker::position(pos);
   MapCalibration cal = calibration();
   MapPoint uv;
+  float a = 0, b = 0;
   if (have_pos) {
-    float a, b;
     tracker::horizontal(pos, a, b);
     uv = to_uv(a, b, cal);
     update_heading(a, b, uv);
@@ -127,6 +205,7 @@ void draw() {
     }
     dl->AddImageQuad(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(srv))), screen[0], screen[1], screen[2],
                      screen[3], uvs[0], uvs[1], uvs[2], uvs[3], IM_COL32(255, 255, 255, alpha));
+    draw_waypoints(dl, cal, uv, a, b, center, size, half, rot, alpha);
     if (c.show_player_arrow) draw_arrow(dl, center, c.rotate_with_player ? 0.0f : heading_rad, std::max(7.0f, size * 0.035f));
   } else {
     const char* msg = !srv ? "No map texture\nPress F7 to pick one" : "No truck position\nPress F7 to find it";

@@ -13,6 +13,7 @@
 #include "imgui.h"
 #include "imgui_impl_dx11.h"
 #include "imgui_impl_win32.h"
+#include "input.h"
 #include "log.h"
 #include "minimap.h"
 #include "textures.h"
@@ -43,17 +44,6 @@ HWND window;
 WNDPROC o_wndproc;
 bool imgui_ready;
 std::atomic<bool> show_debug;
-
-struct KeyEdge {
-  bool down = false;
-  bool pressed(int vk) {
-    bool now = vk > 0 && (GetAsyncKeyState(vk) & 0x8000) != 0;
-    bool edge = now && !down;
-    down = now;
-    return edge;
-  }
-};
-KeyEdge k_toggle, k_reload, k_debug;
 
 bool is_mouse_msg(UINT msg) { return msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST; }
 
@@ -116,21 +106,6 @@ bool init_imgui(IDXGISwapChain* sc) {
   return true;
 }
 
-void poll_keys() {
-  if (GetForegroundWindow() != window) return;
-  auto& c = cfg();
-  if (k_toggle.pressed(c.toggle_key)) minimap::toggle();
-  if (k_debug.pressed(c.debug_key)) show_debug = !show_debug;
-  if (k_reload.pressed(c.reload_key)) {
-    load_config();
-    LOG("overlay: config reloaded");
-  }
-  if (!show_debug || !ImGui::GetIO().WantCaptureKeyboard) {
-    if (c.zoom_in_key > 0 && (GetAsyncKeyState(c.zoom_in_key) & 0x8000)) c.zoom = std::min(c.zoom * 1.02f, 64.0f);
-    if (c.zoom_out_key > 0 && (GetAsyncKeyState(c.zoom_out_key) & 0x8000)) c.zoom = std::max(c.zoom / 1.02f, 1.0f);
-  }
-}
-
 void shutdown_imgui() {
   if (!imgui_ready) return;
   if (window && o_wndproc && IsWindow(window)) SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(o_wndproc));
@@ -164,7 +139,7 @@ HRESULT WINAPI hk_present(IDXGISwapChain* sc, UINT sync, UINT flags) {
   if (imgui_ready && sc == swapchain) {
     if (!rtv) create_rtv();
     textures::update(device, context);
-    poll_keys();
+    input::poll(window, show_debug && ImGui::GetIO().WantCaptureKeyboard, ImGui::GetIO().DeltaTime);
 
     ImGui::GetIO().MouseDrawCursor = show_debug;
     ImGui_ImplDX11_NewFrame();

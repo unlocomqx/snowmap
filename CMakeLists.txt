@@ -22,7 +22,7 @@ target_link_libraries(imgui PUBLIC d3d11 d3dcompiler dxgi dwmapi gdi32)
 
 add_library(snowmap SHARED
   src/main.cpp src/log.cpp src/config.cpp src/memory.cpp src/scanner.cpp src/tracker.cpp
-  src/textures.cpp src/overlay.cpp src/minimap.cpp src/debug_ui.cpp)
+  src/textures.cpp src/input.cpp src/overlay.cpp src/minimap.cpp src/debug_ui.cpp)
 target_include_directories(snowmap PRIVATE src third_party/json)
 target_link_libraries(snowmap PRIVATE imgui minhook d3d11 dxgi)
 target_compile_options(snowmap PRIVATE -Wall -Wextra)

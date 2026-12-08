@@ -75,6 +75,15 @@ bool load_config() {
     get(j, "debug_key", config.debug_key);
     get(j, "zoom_in_key", config.zoom_in_key);
     get(j, "zoom_out_key", config.zoom_out_key);
+    get(j, "waypoint_key", config.waypoint_key);
+    get(j, "clear_waypoints_key", config.clear_waypoints_key);
+    get(j, "pad_modifier_btn", config.pad_modifier_btn);
+    get(j, "pad_toggle_btn", config.pad_toggle_btn);
+    get(j, "pad_debug_btn", config.pad_debug_btn);
+    get(j, "pad_zoom_in_btn", config.pad_zoom_in_btn);
+    get(j, "pad_zoom_out_btn", config.pad_zoom_out_btn);
+    get(j, "pad_waypoint_btn", config.pad_waypoint_btn);
+    get(j, "pad_clear_waypoints_btn", config.pad_clear_waypoints_btn);
     get(j, "min_capture_size_px", config.min_capture_size_px);
     get(j, "max_capture_size_px", config.max_capture_size_px);
     get(j, "max_candidates", config.max_candidates);
@@ -99,6 +108,10 @@ bool load_config() {
       get(v, "flip_x", c.flip_x);
       get(v, "flip_y", c.flip_y);
       get(v, "rotation", c.rotation);
+      if (auto w = v.find("waypoints"); w != v.end() && w->is_array())
+        for (auto& p : *w)
+          if (p.is_array() && p.size() == 2 && p[0].is_number() && p[1].is_number())
+            c.waypoints.push_back({p[0].get<float>(), p[1].get<float>()});
       calibrations[parse_fp(key)] = c;
     }
     LOG("loaded %zu map calibrations", calibrations.size());
@@ -109,7 +122,9 @@ bool load_config() {
 bool save_config() {
   json j = {
       {"_help",
-       "Reload key (F6) rereads this file. Keys are Windows virtual-key codes in decimal. anchor: 0 TopLeft, 1 TopRight, 2 "
+       "Reload key (F6) rereads this file. Keys are Windows virtual-key codes in decimal (F5=116 ... F9=120). pad_* are XInput "
+       "button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 "
+       "DpadRight=8; pad_modifier_btn must be held with the others. anchor: 0 TopLeft, 1 TopRight, 2 "
        "BottomLeft, 3 BottomRight. up_axis: 1 = Y up, 2 = Z up."},
       {"anchor", config.anchor},
       {"position_x", config.position_x},
@@ -124,6 +139,15 @@ bool save_config() {
       {"debug_key", config.debug_key},
       {"zoom_in_key", config.zoom_in_key},
       {"zoom_out_key", config.zoom_out_key},
+      {"waypoint_key", config.waypoint_key},
+      {"clear_waypoints_key", config.clear_waypoints_key},
+      {"pad_modifier_btn", config.pad_modifier_btn},
+      {"pad_toggle_btn", config.pad_toggle_btn},
+      {"pad_debug_btn", config.pad_debug_btn},
+      {"pad_zoom_in_btn", config.pad_zoom_in_btn},
+      {"pad_zoom_out_btn", config.pad_zoom_out_btn},
+      {"pad_waypoint_btn", config.pad_waypoint_btn},
+      {"pad_clear_waypoints_btn", config.pad_clear_waypoints_btn},
       {"min_capture_size_px", config.min_capture_size_px},
       {"max_capture_size_px", config.max_capture_size_px},
       {"max_candidates", config.max_candidates},
@@ -153,8 +177,11 @@ bool save_calibrations() {
   {
     std::lock_guard lock(cal_mtx);
     for (auto& [fp, c] : calibrations) {
-      m[fp_key(fp)] = {{"world_size", c.world_size}, {"center_x", c.center_x}, {"center_y", c.center_y},
-                       {"flip_x", c.flip_x},         {"flip_y", c.flip_y},     {"rotation", c.rotation}};
+      if (fp == 0) continue;
+      json wps = json::array();
+      for (auto& w : c.waypoints) wps.push_back({w.a, w.b});
+      m[fp_key(fp)] = {{"world_size", c.world_size}, {"center_x", c.center_x}, {"center_y", c.center_y}, {"flip_x", c.flip_x},
+                       {"flip_y", c.flip_y},         {"rotation", c.rotation}, {"waypoints", wps}};
     }
   }
   bool ok = write_json(maps_path(), m);

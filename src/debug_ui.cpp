@@ -117,6 +117,10 @@ void map_tab() {
     if (have_pos) tracker::horizontal(pos, a, b);
 
     minimap::MapPoint uv;
+    for (size_t i = 0; i < cal.waypoints.size(); ++i) {
+      minimap::MapPoint w = minimap::world_to_uv(cal.waypoints[i].a, cal.waypoints[i].b);
+      dl->AddCircleFilled({origin.x + w.u * preview, origin.y + w.v * preview}, 4.0f, IM_COL32(60, 200, 255, 255));
+    }
     if (minimap::player_uv(uv))
       dl->AddCircleFilled({origin.x + uv.u * preview, origin.y + uv.v * preview}, 5.0f, IM_COL32(255, 60, 60, 255));
     if (scale_point.set)
@@ -151,6 +155,20 @@ void map_tab() {
     if (ImGui::Button("Save calibration")) save_calibrations();
     ImGui::SameLine();
     if (ImGui::Button("Drop texture")) textures::unselect();
+
+    ImGui::SeparatorText("Waypoints");
+    ImGui::Text("Add at truck: F8 (waypoint_key), clear all: F9 (clear_waypoints_key)");
+    if (ImGui::Button("Add at truck")) minimap::add_waypoint();
+    ImGui::SameLine();
+    if (ImGui::Button("Clear all")) minimap::clear_waypoints();
+    for (size_t i = 0; i < cal.waypoints.size(); ++i) {
+      ImGui::PushID(static_cast<int>(i));
+      float dist = have_pos ? std::hypot(cal.waypoints[i].a - a, cal.waypoints[i].b - b) : 0.0f;
+      ImGui::Text("%zu: %.0f, %.0f  (%.0f m)", i + 1, cal.waypoints[i].a, cal.waypoints[i].b, dist);
+      ImGui::SameLine();
+      if (ImGui::SmallButton("Delete")) minimap::remove_waypoint(i);
+      ImGui::PopID();
+    }
   } else {
     ImGui::TextWrapped("No map texture selected. Open the in-game map once so the game loads it, then pick it below.");
   }
