@@ -13,6 +13,7 @@
 
 #include "config.h"
 #include "log.h"
+#include "pois.h"
 
 namespace snowmap::levelmap {
 
@@ -42,7 +43,8 @@ struct Entry {
   uint64_t offset = 0, size = 0;
 };
 
-bool find_entries(const File& f, const std::string& suffix_height, const std::string& suffix_tint, Entry& height, Entry& tint) {
+bool find_entries(const File& f, const std::string& suffix_height, const std::string& suffix_tint, Entry& height, Entry& tint,
+                  Entry* ssl = nullptr) {
   struct stat st;
   if (fstat(f.fd, &st) != 0 || st.st_size < 22) return false;
   size_t tail = static_cast<size_t>(std::min<off_t>(st.st_size, 65557));
@@ -69,13 +71,14 @@ bool find_entries(const File& f, const std::string& suffix_height, const std::st
     if (p + 46 + nlen > cd.size()) break;
     std::string name(reinterpret_cast<const char*>(&cd[p + 46]), nlen);
     auto ends = [&](const std::string& s) { return name.size() >= s.size() && name.compare(name.size() - s.size(), s.size(), s) == 0; };
-    bool is_h = ends(suffix_height), is_t = ends(suffix_tint);
-    if ((is_h || is_t) && method == 0) {
+    bool is_h = ends(suffix_height), is_t = ends(suffix_tint), is_s = ssl && ends("data_for_ssl.bin");
+    if ((is_h || is_t || is_s) && method == 0) {
       uint8_t lh[30];
       if (f.read(local, lh, sizeof lh) && get<uint32_t>(lh) == 0x04034b50) {
         Entry e{local + 30ull + get<uint16_t>(&lh[26]) + get<uint16_t>(&lh[28]), size};
         if (is_h) height = e, found_h = true;
         if (is_t) tint = e, found_t = true;
+        if (is_s) *ssl = e;
       }
     }
     p += 46 + nlen + xlen + clen;
@@ -215,6 +218,22 @@ id<MTLTexture> load_image(id<MTLDevice> device, const std::filesystem::path& pat
   return cb.status == MTLCommandBufferStatusCompleted ? tex : nil;
 }
 
+void load_pois(const std::filesystem::path& pak, const std::string& level) {
+  File f(pak);
+  Entry h, t, ssl;
+  std::vector<uint8_t> data;
+  if (find_entries(f, level + "_height_map.pct", level + "_tint_map__cmp.pct", h, t, &ssl) && ssl.size > 0 &&
+      ssl.size < (64u << 20)) {
+    data.resize(ssl.size);
+    if (!f.read(ssl.offset, data.data(), data.size())) data.clear();
+  }
+  auto list = pois::parse(data.data(), data.size());
+  size_t towers = 0;
+  for (const auto& p : list) towers += p.icon == "watchTowerImg";
+  LOG("levelmap: %zu map points, %zu watchtowers", list.size(), towers);
+  pois::set(std::move(list));
+}
+
 }  // namespace
 
 bool load(id<MTLDevice> device, const uint8_t* heights, uint32_t width, uint32_t height, Result& out) {
@@ -245,9 +264,11 @@ bool load_from(const std::filesystem::path& dir, id<MTLDevice> device, const uin
   }
   if (best < 0.98f) {
     LOG("levelmap: no level matched (best %.3f)", best);
+    pois::set({});
     return false;
   }
   out.level = best_path.stem().string();
+  load_pois(best_path, out.level);
   for (const char* ext : {".jpg", ".png"}) {
     const auto image = snowmap::data_dir() / "maps" / (out.level + "_mapHDR" + ext);
     if (!std::filesystem::exists(image, ec)) continue;

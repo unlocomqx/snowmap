@@ -48,7 +48,7 @@ elseif(APPLE)
   set(MAC_FLAGS -Wall -Wextra -fvisibility=hidden $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
 
   add_library(snowmap_core SHARED ${COMMON}
-    src/mac/core.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/levelmap.mm src/mac/gamewaypoints.cpp src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
+    src/mac/core.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/levelmap.mm src/mac/gamewaypoints.cpp src/mac/pois.cpp src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
   target_include_directories(snowmap_core PRIVATE src src/mac third_party/json)
   target_compile_options(snowmap_core PRIVATE ${MAC_FLAGS})
   target_link_libraries(snowmap_core PRIVATE imgui "-framework Foundation" "-framework AppKit" "-framework Metal"

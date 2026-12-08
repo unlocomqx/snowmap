@@ -12,6 +12,7 @@
 
 #ifdef __APPLE__
 #include "gamewaypoints.h"
+#include "pois.h"
 #endif
 
 namespace snowmap::minimap {
@@ -213,6 +214,35 @@ struct Icon {
   }
 };
 
+void draw_pois(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, ImVec2 center, float size, float half, float rot,
+               ImU32 alpha) {
+  const float limit = size * 0.5f - 8.0f;
+  const ImU32 outline = IM_COL32(10, 10, 10, alpha);
+  const ImU32 wood = IM_COL32(235, 205, 150, alpha);
+  const ImU32 roof = IM_COL32(200, 70, 50, alpha);
+  const float k = std::max(1.0f, size * 0.0035f);
+  for (const auto& p : pois::current()) {
+    if (p.icon != "watchTowerImg") continue;
+    MapPoint q = to_uv(p.a, p.b, cal);
+    ImVec2 d = rotate({(q.u - uv.u) / half * size * 0.5f, (q.v - uv.v) / half * size * 0.5f}, -rot);
+    if (std::fabs(d.x) > limit || std::fabs(d.y) > limit) continue;
+    const ImVec2 c{center.x + d.x, center.y + d.y};
+    auto at = [&](float x, float y) { return ImVec2{c.x + x * k, c.y + y * k}; };
+    for (float w : {2.6f, 1.2f}) {
+      const ImU32 col = w > 2.0f ? outline : wood;
+      dl->AddLine(at(-2.5f, 0.0f), at(-4.5f, 7.0f), col, w);
+      dl->AddLine(at(2.5f, 0.0f), at(4.5f, 7.0f), col, w);
+      dl->AddLine(at(-3.4f, 3.5f), at(3.4f, 3.5f), col, w);
+    }
+    dl->AddRectFilled(at(-3.5f, -4.0f), at(3.5f, 0.5f), wood);
+    dl->AddRect(at(-3.5f, -4.0f), at(3.5f, 0.5f), outline, 0.0f, 0, 1.0f);
+    dl->AddRectFilled(at(-2.0f, -3.0f), at(2.0f, -1.2f), outline);
+    ImVec2 tri[3] = {at(-5.0f, -4.0f), at(0.0f, -8.0f), at(5.0f, -4.0f)};
+    dl->AddTriangleFilled(tri[0], tri[1], tri[2], roof);
+    dl->AddTriangle(tri[0], tri[1], tri[2], outline, 1.0f);
+  }
+}
+
 bool vehicle_dir(const tracker::Vehicle& v, const MapCalibration& cal, const MapPoint& p, float rot, ImVec2& out) {
   if (locked_axis < 0) return false;
   float da = locked_axis < 2 ? v.xa : v.za, db = locked_axis < 2 ? v.xb : v.zb;
@@ -355,6 +385,7 @@ void draw() {
     dl->AddImageQuad(ImTextureRef(tex), screen[0], screen[1], screen[2],
                      screen[3], uvs[0], uvs[1], uvs[2], uvs[3], IM_COL32(255, 255, 255, alpha));
 #ifdef __APPLE__
+    draw_pois(dl, cal, uv, center, size, half, rot, alpha);
     draw_vehicles(dl, cal, uv, center, size, half, rot, alpha);
     draw_waypoints(dl, cal, gamewaypoints::current(), uv, a, b, center, size, half, rot, alpha);
 #else
