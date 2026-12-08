@@ -1,5 +1,6 @@
 #include "config.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -63,6 +64,7 @@ bool load_config() {
   bool ok = read_json(options_path(), j);
   if (ok) {
     get(j, "anchor", config.anchor);
+    config.anchor = std::clamp(config.anchor, 0, 4);
     get(j, "position_x", config.position_x);
     get(j, "position_y", config.position_y);
     get(j, "size_px", config.size_px);
@@ -124,12 +126,12 @@ static constexpr const char* kHelp =
     "Reload key (F6) rereads this file. Keys are macOS virtual key codes in decimal (F5=96 F6=97 F7=98 F8=100 F9=101, "
     "'='=24, '-'=27); on laptop keyboards hold fn. pad_* are button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 "
     "LB=256 RB=512 Options/Back=32 Menu/Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 DpadRight=8; pad_modifier_btn must be held "
-    "with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight.";
+    "with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight, 4 TopCenter (position_x ignored).";
 #else
 static constexpr const char* kHelp =
     "Reload key (F6) rereads this file. Keys are Windows virtual-key codes in decimal (F5=116 ... F9=120). pad_* are XInput "
     "button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 "
-    "DpadRight=8; pad_modifier_btn must be held with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight. "
+    "DpadRight=8; pad_modifier_btn must be held with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight, 4 TopCenter (position_x ignored). "
     "up_axis: 1 = Y up, 2 = Z up.";
 #endif
 

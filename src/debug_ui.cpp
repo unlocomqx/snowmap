@@ -249,8 +249,8 @@ void finder_tab() {
 
 void options_tab() {
   auto& c = cfg();
-  const char* anchors[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
-  ImGui::Combo("Anchor", &c.anchor, anchors, 4);
+  const char* anchors[] = {"Top left", "Top right", "Bottom left", "Bottom right", "Top center"};
+  ImGui::Combo("Anchor", &c.anchor, anchors, 5);
   ImGui::DragFloat("Offset X", &c.position_x, 1.0f, 0.0f, 4000.0f, "%.0f");
   ImGui::DragFloat("Offset Y", &c.position_y, 1.0f, 0.0f, 4000.0f, "%.0f");
   ImGui::DragFloat("Size", &c.size_px, 1.0f, 64.0f, 2000.0f, "%.0f");

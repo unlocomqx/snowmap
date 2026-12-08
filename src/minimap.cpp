@@ -332,7 +332,7 @@ void draw() {
   auto& c = cfg();
   ImGuiIO& io = ImGui::GetIO();
   float size = c.size_px;
-  ImVec2 tl{(c.anchor & 1) ? io.DisplaySize.x - c.position_x - size : c.position_x,
+  ImVec2 tl{c.anchor == 4 ? (io.DisplaySize.x - size) * 0.5f : (c.anchor & 1) ? io.DisplaySize.x - c.position_x - size : c.position_x,
             (c.anchor & 2) ? io.DisplaySize.y - c.position_y - size : c.position_y};
   ImVec2 br{tl.x + size, tl.y + size};
   ImVec2 center{tl.x + size * 0.5f, tl.y + size * 0.5f};
