@@ -87,7 +87,10 @@ library in its place. SnowMap loads the original and starts the game as usual.
   functions, so the Position tab isn't there.
 - The heading comes from the truck's orientation once the mod has learned which axis points forward. It
   learns this from the first few seconds of driving and uses the direction of movement until then.
-- Pick and calibrate the map in the **Map tab** as in steps 3-4 above.
+- No map setup is needed either. SnowRunner has no flat map image: its map screen is a 3D render of the
+  terrain. So on macOS the mod reads the level's terrain heightmap and draws a shaded relief map with
+  contour lines, already aligned to the world. If it looks mirrored compared to the game's map, use
+  Flip/Rotation in the **Map tab** and press *Save calibration*.
 - On MacBook keyboards press **fn** with the F-keys. Defaults: F5 = 96, F6 = 97, F7 = 98, `=` = 24,
   `-` = 27, F8 = 100, F9 = 101.
 - Gamepads use the same `pad_*` bitmasks as on Windows, through the GameController framework.

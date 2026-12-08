@@ -13,6 +13,7 @@
 #include "minimap.h"
 #include "overlay.h"
 #include "swizzle.h"
+#include "terrain.h"
 #include "textures_metal.h"
 
 namespace snowmap::overlay {
@@ -82,7 +83,8 @@ bool render(id<MTLCommandBuffer> cb, id<CAMetalDrawable> drawable) {
   io.DisplayFramebufferScale = ImVec2(scale, scale);
 
   bool dbg = show_debug;
-  textures::update(imgui_device);
+  terrain::update(imgui_device);
+  textures::update();
   input::feed_imgui();
   input::poll(io.DeltaTime, dbg && io.WantCaptureKeyboard);
   dbg = show_debug;
@@ -217,7 +219,6 @@ bool install() {
       LOG("overlay: dummy command buffer failed");
       return false;
     }
-    textures::install_hooks(device);
     Class cb_cls = object_getClass(cb);
     hook_command_buffer_class(cb_cls);
 

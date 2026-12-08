@@ -4,6 +4,6 @@
 #include "textures.h"
 
 namespace snowmap::textures {
-bool install_hooks(id<MTLDevice> device);
-void update(id<MTLDevice> device);
+void update();
+void use_generated(id<MTLDevice> device, const uint8_t* rgba, uint32_t size, uint64_t fingerprint);
 }  // namespace snowmap::textures

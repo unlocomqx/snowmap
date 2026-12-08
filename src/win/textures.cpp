@@ -220,20 +220,11 @@ static void prepare(ID3D11Device* dev, ID3D11DeviceContext* ctx, Candidate& c, D
   }
 }
 
-static void ensure_calibration(const Candidate& c) {
-  MapCalibration cal;
-  if (!c.hashed || find_calibration(c.fingerprint, cal)) return;
-  set_calibration(c.fingerprint, cal);
-  save_calibrations();
-}
-
 void update(ID3D11Device* dev, ID3D11DeviceContext* ctx) {
   std::lock_guard lock(mtx);
   DWORD now = GetTickCount();
   for (auto& c : candidates) prepare(dev, ctx, c, now);
-  bool was_hashed = selected.hashed;
   prepare(dev, ctx, selected, now);
-  if (!was_hashed && selected.hashed) ensure_calibration(selected);
 
   for (auto it = candidates.begin(); it != candidates.end(); ++it) {
     MapCalibration cal;
@@ -264,7 +255,6 @@ bool select(int id) {
   release(selected);
   selected = *it;
   candidates.erase(it);
-  ensure_calibration(selected);
   LOG("textures: selected %ux%u fp=%016llx", selected.desc.Width, selected.desc.Height,
       static_cast<unsigned long long>(selected.fingerprint));
   return true;

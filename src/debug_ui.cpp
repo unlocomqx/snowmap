@@ -10,6 +10,9 @@
 #include "overlay.h"
 #include "textures.h"
 #include "tracker.h"
+#ifdef __APPLE__
+#include "terrain.h"
+#endif
 
 namespace snowmap::debug_ui {
 
@@ -40,6 +43,9 @@ void world_center_for(float a, float b, float u, float v, MapCalibration& cal) {
 
 void status_tab() {
   ImGui::Text("Tracker: %s", tracker::status().c_str());
+#ifdef __APPLE__
+  ImGui::Text("Terrain: %s", terrain::status().c_str());
+#endif
 #ifdef _WIN32
   ImGui::Text("TRUCK_CONTROL: 0x%llX", static_cast<unsigned long long>(tracker::root()));
   ImGui::Text("Position chain: %s", cfg().position_chain.empty() ? "(none)" : format_chain(cfg().position_chain).c_str());
@@ -56,7 +62,6 @@ void status_tab() {
 }
 
 void map_tab() {
-  auto& c = cfg();
   uint64_t fp = 0;
   ImTextureID tex = textures::current(&fp);
 
@@ -116,8 +121,10 @@ void map_tab() {
     changed |= ImGui::Combo("Rotation", &cal.rotation, rots, 4);
     if (changed) set_calibration(fp, cal);
     if (ImGui::Button("Save calibration")) save_calibrations();
+#ifndef __APPLE__
     ImGui::SameLine();
     if (ImGui::Button("Drop texture")) textures::unselect();
+#endif
 
     ImGui::SeparatorText("Waypoints");
     ImGui::Text("Add at truck: F8 (waypoint_key), clear all: F9 (clear_waypoints_key)");
@@ -133,9 +140,15 @@ void map_tab() {
       ImGui::PopID();
     }
   } else {
+#ifdef __APPLE__
+    ImGui::TextWrapped("No map yet. It is built from the terrain once a level is loaded.");
+#else
     ImGui::TextWrapped("No map texture selected. Open the in-game map once so the game loads it, then pick it below.");
+#endif
   }
 
+#ifndef __APPLE__
+  auto& c = cfg();
   ImGui::SeparatorText("Captured square textures (newest first)");
   ImGui::Text("Size filter: %d - %d px", c.min_capture_size_px, c.max_capture_size_px);
   for (const auto& t : textures::list()) {
@@ -157,6 +170,7 @@ void map_tab() {
     ImGui::EndGroup();
     ImGui::PopID();
   }
+#endif
 }
 
 #ifdef _WIN32
