@@ -1,6 +1,7 @@
 #include "levelmap.h"
 
 #import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <vector>
 
+#include "config.h"
 #include "log.h"
 
 namespace snowmap::levelmap {
@@ -174,6 +176,45 @@ kernel void flip(texture2d<float, access::read> src [[texture(0)]], texture2d<fl
   return cb.status == MTLCommandBufferStatusCompleted ? dst : nil;
 }
 
+id<MTLTexture> load_image(id<MTLDevice> device, const std::filesystem::path& path) {
+  NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path.c_str()]];
+  CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
+  if (!src) return nil;
+  CGImageRef img = CGImageSourceCreateImageAtIndex(src, 0, nullptr);
+  CFRelease(src);
+  if (!img) return nil;
+  const size_t w = CGImageGetWidth(img), h = CGImageGetHeight(img);
+  std::vector<uint8_t> px(w * h * 4);
+  CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+  CGContextRef ctx = CGBitmapContextCreate(px.data(), w, h, 8, w * 4, cs, static_cast<uint32_t>(kCGImageAlphaNoneSkipLast) | kCGBitmapByteOrder32Big);
+  CGColorSpaceRelease(cs);
+  if (ctx) {
+    CGContextTranslateCTM(ctx, 0, h);
+    CGContextScaleCTM(ctx, 1, -1);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img);
+    CGContextRelease(ctx);
+  }
+  CGImageRelease(img);
+  if (!ctx) return nil;
+
+  MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                               width:w
+                                                                              height:h
+                                                                           mipmapped:YES];
+  d.usage = MTLTextureUsageShaderRead;
+  id<MTLTexture> tex = [device newTextureWithDescriptor:d];
+  if (!tex) return nil;
+  [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:px.data() bytesPerRow:w * 4];
+  id<MTLCommandQueue> queue = [device newCommandQueue];
+  id<MTLCommandBuffer> cb = [queue commandBuffer];
+  id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
+  [blit generateMipmapsForTexture:tex];
+  [blit endEncoding];
+  [cb commit];
+  [cb waitUntilCompleted];
+  return cb.status == MTLCommandBufferStatusCompleted ? tex : nil;
+}
+
 }  // namespace
 
 bool load(id<MTLDevice> device, const uint8_t* heights, uint32_t width, uint32_t height, Result& out) {
@@ -207,6 +248,14 @@ bool load_from(const std::filesystem::path& dir, id<MTLDevice> device, const uin
     return false;
   }
   out.level = best_path.stem().string();
+  for (const char* ext : {".jpg", ".png"}) {
+    const auto image = snowmap::data_dir() / "maps" / (out.level + "_mapHDR" + ext);
+    if (!std::filesystem::exists(image, ec)) continue;
+    out.texture = load_image(device, image);
+    LOG("levelmap: %s matched (%.3f), map image %s %s", out.level.c_str(), best, image.filename().c_str(),
+        out.texture ? "loaded" : "failed");
+    if (out.texture) return true;
+  }
   File f(best_path);
   out.texture = decode(device, f, best_tint);
   LOG("levelmap: %s matched (%.3f), colour map %s", out.level.c_str(), best, out.texture ? "loaded" : "failed");

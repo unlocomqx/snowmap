@@ -52,7 +52,7 @@ elseif(APPLE)
   target_include_directories(snowmap_core PRIVATE src src/mac third_party/json)
   target_compile_options(snowmap_core PRIVATE ${MAC_FLAGS})
   target_link_libraries(snowmap_core PRIVATE imgui "-framework Foundation" "-framework AppKit" "-framework Metal"
-    "-framework QuartzCore" "-framework GameController")
+    "-framework QuartzCore" "-framework GameController" "-framework ImageIO" "-framework CoreGraphics")
   target_link_options(snowmap_core PRIVATE -Wl,-install_name,@rpath/snowmap_core.dylib -Wl,-exported_symbol,_snowmap_core_init
     -Wl,-dead_strip -Wl,-x)
   set_target_properties(snowmap_core PROPERTIES PREFIX "" SUFFIX ".dylib")
