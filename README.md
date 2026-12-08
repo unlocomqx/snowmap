@@ -4,6 +4,13 @@ A rotating minimap overlay for SnowRunner on Windows (x64, DirectX 11) and macOS
 Intel, Metal). It draws the game's own map texture in a corner of the screen, centered on your truck. It needs
 no internet connection.
 
+![SnowMap minimap at the top of the screen](docs/screenshot.jpg)
+
+<p>
+  <img src="docs/minimap.png" alt="Minimap close-up with road, player arrow and watchtower" width="320">
+  <img src="docs/vehicles.jpg" alt="Minimap with truck and trailer icons" width="480">
+</p>
+
 ## How it works (Windows)
 
 - `dinput8.dll` is a small proxy. It forwards DirectInput to the system DLL and loads `SnowMap.asi`.
