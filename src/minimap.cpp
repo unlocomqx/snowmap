@@ -6,6 +6,7 @@
 
 #include "config.h"
 #include "imgui.h"
+#include "log.h"
 #include "textures.h"
 #include "tracker.h"
 
@@ -36,7 +37,11 @@ float heading_rad = 0;
 float last_wa = 0, last_wb = 0;
 
 int axis_votes[4];
+#ifdef __APPLE__
+int locked_axis = 0;
+#else
 int locked_axis = -1;
+#endif
 
 ImVec2 rotate(ImVec2 p, float a) {
   float c = std::cos(a), s = std::sin(a);
@@ -88,8 +93,10 @@ void vote_axis(float ma, float mb) {
   int total = axis_votes[0] + axis_votes[1] + axis_votes[2] + axis_votes[3];
   if (total < 40) return;
   int best = static_cast<int>(std::max_element(axis_votes, axis_votes + 4) - axis_votes);
-  if (axis_votes[best] * 10 >= total * 8) locked_axis = best;
-  else if (total > 400) std::fill(axis_votes, axis_votes + 4, 0);
+  if (axis_votes[best] * 10 >= total * 8) {
+    locked_axis = best;
+    LOG("minimap: heading axis %d locked", best);
+  } else if (total > 400) std::fill(axis_votes, axis_votes + 4, 0);
 }
 
 bool axis_heading(float wa, float wb, const MapCalibration& cal, float& out) {
@@ -185,39 +192,69 @@ void draw_waypoints(ImDrawList* dl, const MapCalibration& cal, const std::vector
 }
 
 #ifdef __APPLE__
+struct Icon {
+  ImDrawList* dl;
+  ImVec2 c, fwd, right;
+  float k;
+
+  ImVec2 at(float x, float y) const { return {c.x + (right.x * x + fwd.x * y) * k, c.y + (right.y * x + fwd.y * y) * k}; }
+
+  void box(float x0, float y0, float x1, float y1, ImU32 fill, ImU32 outline) const {
+    ImVec2 pts[4] = {at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)};
+    dl->AddConvexPolyFilled(pts, 4, fill);
+    if (outline) dl->AddPolyline(pts, 4, outline, ImDrawFlags_Closed, 1.0f);
+  }
+
+  void wheels(std::initializer_list<float> ys, float half_w, ImU32 col) const {
+    for (float y : ys) {
+      box(-half_w - 1.2f, y - 1.0f, -half_w + 0.3f, y + 1.0f, col, 0);
+      box(half_w - 0.3f, y - 1.0f, half_w + 1.2f, y + 1.0f, col, 0);
+    }
+  }
+};
+
+bool vehicle_dir(const tracker::Vehicle& v, const MapCalibration& cal, const MapPoint& p, float rot, ImVec2& out) {
+  if (locked_axis < 0) return false;
+  float da = locked_axis < 2 ? v.xa : v.za, db = locked_axis < 2 ? v.xb : v.zb;
+  if (locked_axis & 1) {
+    da = -da;
+    db = -db;
+  }
+  float len = std::hypot(da, db);
+  if (len < 1e-4f) return false;
+  MapPoint q = to_uv(v.a + da / len * 10.0f, v.b + db / len * 10.0f, cal);
+  ImVec2 dir = rotate({q.u - p.u, q.v - p.v}, -rot);
+  float n = std::hypot(dir.x, dir.y);
+  if (n < 1e-9f) return false;
+  out = {dir.x / n, dir.y / n};
+  return true;
+}
+
 void draw_vehicles(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, ImVec2 center, float size, float half, float rot,
                    ImU32 alpha) {
-  const float limit = size * 0.5f - 6.0f;
+  const float limit = size * 0.5f - 10.0f;
+  const ImU32 outline = IM_COL32(10, 10, 10, alpha);
+  const ImU32 tyre = IM_COL32(20, 20, 20, alpha);
   for (const auto& v : tracker::vehicles()) {
     MapPoint p = to_uv(v.a, v.b, cal);
     ImVec2 d = rotate({(p.u - uv.u) / half * size * 0.5f, (p.v - uv.v) / half * size * 0.5f}, -rot);
     if (std::fabs(d.x) > limit || std::fabs(d.y) > limit) continue;
-    ImVec2 c{center.x + d.x, center.y + d.y};
-    ImU32 outline = IM_COL32(10, 10, 10, alpha);
+    ImVec2 fwd{0.0f, -1.0f};
+    vehicle_dir(v, cal, p, rot, fwd);
+    Icon icon{dl, {center.x + d.x, center.y + d.y}, fwd, {-fwd.y, fwd.x}, 1.35f};
     if (v.trailer) {
-      const float r = 4.0f;
-      dl->AddRectFilled({c.x - r, c.y - r}, {c.x + r, c.y + r}, IM_COL32(190, 120, 255, alpha), 1.0f);
-      dl->AddRect({c.x - r, c.y - r}, {c.x + r, c.y + r}, outline, 1.0f, 0, 1.0f);
+      const ImU32 body = IM_COL32(190, 120, 255, alpha);
+      dl->AddLine(icon.at(0.0f, 3.0f), icon.at(0.0f, 6.5f), outline, 2.5f);
+      dl->AddLine(icon.at(0.0f, 3.0f), icon.at(0.0f, 6.0f), body, 1.2f);
+      icon.wheels({-5.0f, -2.6f}, 3.0f, tyre);
+      icon.box(-3.0f, -6.5f, 3.0f, 3.0f, body, outline);
       continue;
     }
-    const float r = 5.5f;
-    dl->AddCircleFilled(c, r, IM_COL32(80, 220, 110, alpha));
-    dl->AddCircle(c, r, outline, 0, 1.0f);
-    if (locked_axis < 0) continue;
-    float da = locked_axis < 2 ? v.xa : v.za, db = locked_axis < 2 ? v.xb : v.zb;
-    if (locked_axis & 1) {
-      da = -da;
-      db = -db;
-    }
-    float len = std::hypot(da, db);
-    if (len < 1e-4f) continue;
-    MapPoint q = to_uv(v.a + da / len * 10.0f, v.b + db / len * 10.0f, cal);
-    ImVec2 dir = rotate({q.u - p.u, q.v - p.v}, -rot);
-    float dl2 = std::hypot(dir.x, dir.y);
-    if (dl2 < 1e-9f) continue;
-    dir = {dir.x / dl2, dir.y / dl2};
-    dl->AddLine(c, {c.x + dir.x * (r + 4.0f), c.y + dir.y * (r + 4.0f)}, outline, 3.0f);
-    dl->AddLine(c, {c.x + dir.x * (r + 3.0f), c.y + dir.y * (r + 3.0f)}, IM_COL32(80, 220, 110, alpha), 1.5f);
+    const ImU32 body = IM_COL32(80, 220, 110, alpha);
+    icon.wheels({4.6f, -2.0f, -4.6f}, 3.2f, tyre);
+    icon.box(-3.2f, -6.5f, 3.2f, 1.8f, IM_COL32(50, 160, 80, alpha), outline);
+    icon.box(-3.2f, 2.6f, 3.2f, 7.0f, body, outline);
+    icon.box(-2.4f, 5.4f, 2.4f, 6.4f, IM_COL32(200, 240, 255, alpha), 0);
   }
 }
 #endif
