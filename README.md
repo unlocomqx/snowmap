@@ -1,0 +1,61 @@
+# SnowMap
+
+A rotating minimap overlay for SnowRunner (Windows x64, DirectX 11). It draws the game's own map texture
+in a corner of the screen, centered on your truck. It needs no internet connection.
+
+## How it works
+
+- `dinput8.dll` is a small proxy. It forwards DirectInput to the system DLL and loads `SnowMap.asi`.
+  `SnowMap.asi` also works with Ultimate ASI Loader.
+- MinHook hooks `IDXGISwapChain::Present`/`ResizeBuffers` and `ID3D11Device::CreateTexture2D`.
+- Large square textures the game creates are kept as map candidates. You pick the satellite map once in the
+  debug window. Its content hash (fingerprint) is saved in `SnowMap/maps.json` along with its calibration,
+  so the same map is picked automatically next time.
+- The truck position comes from the `TRUCK_CONTROL` object, found through its RTTI (vtable, then the global
+  that points to it). The result is cached in `SnowMap/offsets.cache` for each game build. The pointer chain
+  from that object to the position is found with the built-in finder and saved in `options.json`.
+- The heading comes from the direction of movement.
+
+## Install
+
+Copy `SnowMap.asi` and `dinput8.dll` into `SnowRunner\Sources\Bin` (or run `install_minimap.bat`).
+On first run the mod creates `Bin\SnowMap\` with `options.json` and `snowmap.log` in it.
+
+## First-time setup (once per game build / map)
+
+1. Load a map, then press **F7** to open the debug window.
+2. **Position tab**: choose *Record driving* and drive for 20-30 s. Then stop the truck, choose
+   *Record stopped* and rotate the camera for about 10 s. Press **Use** on a candidate whose live value
+   follows your truck.
+3. Open the in-game map once so the game loads its texture. **Map tab**: press *Use as map* on the
+   satellite image.
+4. Calibrate: click your truck's real spot on the preview to align it. For scale, click once, drive far
+   away, tick *Scale mode* and click again. Fix the orientation with Flip/Rotation if needed, then press
+   *Save calibration*.
+
+## Controls
+
+| Key | Action |
+|---|---|
+| F5 | Show / hide minimap |
+| F6 | Reload `options.json` |
+| F7 | Debug window |
+| `+` / `-` | Zoom |
+
+Keys are Windows virtual-key codes in `options.json`.
+
+## Build (macOS or Linux, cross-compile)
+
+```sh
+brew install mingw-w64 cmake ninja
+./build.sh
+```
+
+Output goes to `dist/` and `SnowMap.zip`.
+
+## Antivirus
+
+Proxy DLLs that hook DirectX and read game memory are often flagged as false positives.
+If yours flags it, add `Sources\Bin` to your antivirus exclusions.
+
+Inspired by [Minimap-For-SnowRunner](https://github.com/ElAmine01/Minimap-For-SnowRunner).

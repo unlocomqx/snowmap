@@ -1,0 +1,55 @@
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace snowmap {
+
+struct Config {
+  int anchor = 3;
+  float position_x = 20.0f;
+  float position_y = 20.0f;
+  float size_px = 320.0f;
+  float zoom = 4.0f;
+  float opacity = 0.85f;
+  bool rotate_with_player = true;
+  bool show_player_arrow = true;
+
+  int toggle_key = 0x74;
+  int reload_key = 0x75;
+  int debug_key = 0x76;
+  int zoom_in_key = 0xBB;
+  int zoom_out_key = 0xBD;
+
+  int min_capture_size_px = 1024;
+  int max_capture_size_px = 8192;
+  int max_candidates = 12;
+
+  int up_axis = 1;
+  std::vector<int32_t> position_chain;
+};
+
+struct MapCalibration {
+  float world_size = 2048.0f;
+  float center_x = 0.0f;
+  float center_y = 0.0f;
+  bool flip_x = false;
+  bool flip_y = true;
+  int rotation = 0;
+};
+
+Config& cfg();
+const std::wstring& data_dir();
+void set_data_dir(const std::wstring& dir);
+
+bool load_config();
+bool save_config();
+
+bool find_calibration(uint64_t fingerprint, MapCalibration& out);
+void set_calibration(uint64_t fingerprint, const MapCalibration& cal);
+bool save_calibrations();
+
+std::string format_chain(const std::vector<int32_t>& chain);
+bool parse_chain(const std::string& text, std::vector<int32_t>& out);
+
+}  // namespace snowmap

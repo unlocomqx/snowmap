@@ -1,0 +1,139 @@
+#include "minimap.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "config.h"
+#include "imgui.h"
+#include "textures.h"
+#include "tracker.h"
+
+namespace snowmap::minimap {
+
+namespace {
+
+bool shown = true;
+MapPoint last_uv;
+bool has_last = false;
+float heading_rad = 0;
+float last_wa = 0, last_wb = 0;
+
+ImVec2 rotate(ImVec2 p, float a) {
+  float c = std::cos(a), s = std::sin(a);
+  return {p.x * c - p.y * s, p.x * s + p.y * c};
+}
+
+MapCalibration calibration() {
+  uint64_t fp = 0;
+  textures::current(&fp);
+  MapCalibration cal;
+  find_calibration(fp, cal);
+  return cal;
+}
+
+MapPoint to_uv(float a, float b, const MapCalibration& cal) {
+  float size = cal.world_size > 1.0f ? cal.world_size : 1.0f;
+  float x = (a - cal.center_x) / size * (cal.flip_x ? -1.0f : 1.0f);
+  float y = (b - cal.center_y) / size * (cal.flip_y ? -1.0f : 1.0f);
+  for (int i = 0; i < (cal.rotation & 3); ++i) {
+    float t = x;
+    x = -y;
+    y = t;
+  }
+  return {x + 0.5f, y + 0.5f};
+}
+
+void update_heading(float wa, float wb, const MapPoint& uv) {
+  if (!has_last) {
+    last_uv = uv;
+    last_wa = wa;
+    last_wb = wb;
+    has_last = true;
+    return;
+  }
+  float moved = std::hypot(wa - last_wa, wb - last_wb);
+  if (moved < 0.4f) return;
+  if (moved < 50.0f) {
+    float target = std::atan2(uv.u - last_uv.u, -(uv.v - last_uv.v));
+    float diff = std::remainder(target - heading_rad, 2.0f * 3.14159265f);
+    heading_rad += diff * 0.35f;
+  }
+  last_uv = uv;
+  last_wa = wa;
+  last_wb = wb;
+}
+
+void draw_arrow(ImDrawList* dl, ImVec2 c, float angle, float size) {
+  ImVec2 pts[4] = {{0, -size}, {size * 0.6f, size * 0.7f}, {0, size * 0.35f}, {-size * 0.6f, size * 0.7f}};
+  for (auto& p : pts) {
+    p = rotate(p, angle);
+    p.x += c.x;
+    p.y += c.y;
+  }
+  dl->AddConcavePolyFilled(pts, 4, IM_COL32(255, 210, 40, 255));
+  dl->AddPolyline(pts, 4, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
+}
+
+}  // namespace
+
+void toggle() { shown = !shown; }
+bool visible() { return shown; }
+float heading() { return heading_rad; }
+
+bool player_uv(MapPoint& out) {
+  tracker::Vec3 p;
+  if (!tracker::position(p)) return false;
+  float a, b;
+  tracker::horizontal(p, a, b);
+  out = to_uv(a, b, calibration());
+  return true;
+}
+
+void draw() {
+  tracker::Vec3 pos;
+  bool have_pos = tracker::position(pos);
+  MapCalibration cal = calibration();
+  MapPoint uv;
+  if (have_pos) {
+    float a, b;
+    tracker::horizontal(pos, a, b);
+    uv = to_uv(a, b, cal);
+    update_heading(a, b, uv);
+  }
+  if (!shown) return;
+
+  auto& c = cfg();
+  ImGuiIO& io = ImGui::GetIO();
+  float size = c.size_px;
+  ImVec2 tl{(c.anchor & 1) ? io.DisplaySize.x - c.position_x - size : c.position_x,
+            (c.anchor & 2) ? io.DisplaySize.y - c.position_y - size : c.position_y};
+  ImVec2 br{tl.x + size, tl.y + size};
+  ImVec2 center{tl.x + size * 0.5f, tl.y + size * 0.5f};
+  ImU32 alpha = static_cast<ImU32>(std::clamp(c.opacity, 0.0f, 1.0f) * 255.0f);
+  ImDrawList* dl = ImGui::GetBackgroundDrawList();
+
+  dl->AddRectFilled(tl, br, IM_COL32(15, 18, 22, alpha));
+  ID3D11ShaderResourceView* srv = textures::current();
+
+  if (srv && have_pos) {
+    float rot = c.rotate_with_player ? heading_rad : 0.0f;
+    float half = 0.5f / std::max(c.zoom, 1.0f);
+    ImVec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    ImVec2 screen[4], uvs[4];
+    for (int i = 0; i < 4; ++i) {
+      screen[i] = {center.x + corners[i].x * size * 0.5f, center.y + corners[i].y * size * 0.5f};
+      ImVec2 o = rotate({corners[i].x * half, corners[i].y * half}, rot);
+      uvs[i] = {uv.u + o.x, uv.v + o.y};
+    }
+    dl->AddImageQuad(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(srv))), screen[0], screen[1], screen[2],
+                     screen[3], uvs[0], uvs[1], uvs[2], uvs[3], IM_COL32(255, 255, 255, alpha));
+    if (c.show_player_arrow) draw_arrow(dl, center, c.rotate_with_player ? 0.0f : heading_rad, std::max(7.0f, size * 0.035f));
+  } else {
+    const char* msg = !srv ? "No map texture\nPress F7 to pick one" : "No truck position\nPress F7 to find it";
+    ImVec2 ts = ImGui::CalcTextSize(msg);
+    dl->AddText({center.x - ts.x * 0.5f, center.y - ts.y * 0.5f}, IM_COL32(220, 220, 220, 255), msg);
+  }
+  dl->AddRect(tl, br, IM_COL32(230, 230, 230, alpha), 0.0f, 0, 2.0f);
+}
+
+}  // namespace snowmap::minimap
