@@ -2,3 +2,6 @@ build/
 dist/
 .DS_Store
 SnowMap.zip
+build-mac/
+dist-mac/
+SnowMap-mac.zip

@@ -256,6 +256,8 @@ bool resolve(const std::vector<int32_t>& chain, Vec3& out) {
   return true;
 }
 
+bool basis(Vec3&, Vec3&) { return false; }
+
 bool position(Vec3& out) { return resolve(cfg().position_chain, out); }
 
 Phase phase() { return current_phase; }

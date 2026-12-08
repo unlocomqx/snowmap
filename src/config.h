@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,15 @@ struct Config {
   bool rotate_with_player = true;
   bool show_player_arrow = true;
 
+#ifdef __APPLE__
+  int toggle_key = 0x60;
+  int reload_key = 0x61;
+  int debug_key = 0x62;
+  int zoom_in_key = 0x18;
+  int zoom_out_key = 0x1B;
+  int waypoint_key = 0x64;
+  int clear_waypoints_key = 0x65;
+#else
   int toggle_key = 0x74;
   int reload_key = 0x75;
   int debug_key = 0x76;
@@ -22,6 +32,7 @@ struct Config {
   int zoom_out_key = 0xBD;
   int waypoint_key = 0x77;
   int clear_waypoints_key = 0x78;
+#endif
 
   int pad_modifier_btn = 0;
   int pad_toggle_btn = 0;
@@ -55,8 +66,8 @@ struct MapCalibration {
 };
 
 Config& cfg();
-const std::wstring& data_dir();
-void set_data_dir(const std::wstring& dir);
+const std::filesystem::path& data_dir();
+void set_data_dir(const std::filesystem::path& dir);
 
 bool load_config();
 bool save_config();

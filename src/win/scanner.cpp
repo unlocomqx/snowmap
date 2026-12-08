@@ -101,7 +101,7 @@ uintptr_t resolve(const mem::Module& m, const Offsets& off) {
   return obj;
 }
 
-static std::wstring cache_path() { return data_dir() + L"offsets.cache"; }
+static std::filesystem::path cache_path() { return data_dir() / "offsets.cache"; }
 
 bool load_cache(const mem::Module& m, Offsets& off) {
   std::ifstream in(cache_path().c_str());

@@ -7,10 +7,8 @@ on:
   pull_request:
 
 jobs:
-  build:
+  windows:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,10 +26,35 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SnowMap
-          path: dist/
+          path: SnowMap.zip
 
-      - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: gh release create "$GITHUB_REF_NAME" SnowMap.zip --generate-notes
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - run: brew install ninja
+
+      - run: ./build_mac.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnowMap-mac
+          path: SnowMap-mac.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - run: gh release create "$GITHUB_REF_NAME" SnowMap.zip SnowMap-mac.zip --generate-notes --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}

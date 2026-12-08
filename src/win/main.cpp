@@ -18,10 +18,10 @@ std::wstring module_dir(HMODULE mod) {
 }
 
 DWORD WINAPI init(LPVOID mod) {
-  std::wstring dir = module_dir(static_cast<HMODULE>(mod)) + L"SnowMap\\";
+  std::filesystem::path dir = module_dir(static_cast<HMODULE>(mod)) + L"SnowMap";
   CreateDirectoryW(dir.c_str(), nullptr);
   snowmap::set_data_dir(dir);
-  snowmap::log::init(dir + L"snowmap.log");
+  snowmap::log::init(dir / "snowmap.log");
   LOG("SnowMap loaded");
   snowmap::load_config();
   if (!snowmap::overlay::install()) LOG("overlay install failed; minimap disabled");

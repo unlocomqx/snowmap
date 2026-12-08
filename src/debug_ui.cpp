@@ -20,51 +20,12 @@ struct ScalePoint {
   float a = 0, b = 0, u = 0, v = 0;
 };
 ScalePoint scale_point;
+#ifdef _WIN32
 char chain_buf[128];
 bool chain_buf_init = false;
+#endif
 
-ImTextureRef tex_ref(ID3D11ShaderResourceView* srv) {
-  return ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(srv)));
-}
-
-const char* format_name(DXGI_FORMAT f) {
-  switch (f) {
-    case DXGI_FORMAT_BC1_UNORM:
-    case DXGI_FORMAT_BC1_UNORM_SRGB:
-    case DXGI_FORMAT_BC1_TYPELESS:
-      return "BC1";
-    case DXGI_FORMAT_BC2_UNORM:
-    case DXGI_FORMAT_BC2_UNORM_SRGB:
-    case DXGI_FORMAT_BC2_TYPELESS:
-      return "BC2";
-    case DXGI_FORMAT_BC3_UNORM:
-    case DXGI_FORMAT_BC3_UNORM_SRGB:
-    case DXGI_FORMAT_BC3_TYPELESS:
-      return "BC3";
-    case DXGI_FORMAT_BC4_UNORM:
-    case DXGI_FORMAT_BC4_SNORM:
-    case DXGI_FORMAT_BC4_TYPELESS:
-      return "BC4";
-    case DXGI_FORMAT_BC5_UNORM:
-    case DXGI_FORMAT_BC5_SNORM:
-    case DXGI_FORMAT_BC5_TYPELESS:
-      return "BC5";
-    case DXGI_FORMAT_BC7_UNORM:
-    case DXGI_FORMAT_BC7_UNORM_SRGB:
-    case DXGI_FORMAT_BC7_TYPELESS:
-      return "BC7";
-    case DXGI_FORMAT_R8G8B8A8_UNORM:
-    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
-    case DXGI_FORMAT_R8G8B8A8_TYPELESS:
-      return "RGBA8";
-    case DXGI_FORMAT_B8G8R8A8_UNORM:
-    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
-    case DXGI_FORMAT_B8G8R8A8_TYPELESS:
-      return "BGRA8";
-    default:
-      return "other";
-  }
-}
+ImTextureRef tex_ref(ImTextureID tex) { return ImTextureRef(tex); }
 
 void world_center_for(float a, float b, float u, float v, MapCalibration& cal) {
   float x = u - 0.5f, y = v - 0.5f;
@@ -79,14 +40,16 @@ void world_center_for(float a, float b, float u, float v, MapCalibration& cal) {
 
 void status_tab() {
   ImGui::Text("Tracker: %s", tracker::status().c_str());
+#ifdef _WIN32
   ImGui::Text("TRUCK_CONTROL: 0x%llX", static_cast<unsigned long long>(tracker::root()));
   ImGui::Text("Position chain: %s", cfg().position_chain.empty() ? "(none)" : format_chain(cfg().position_chain).c_str());
+#endif
   tracker::Vec3 p;
   if (tracker::position(p))
     ImGui::Text("Position: %.2f  %.2f  %.2f", p.x, p.y, p.z);
   else
     ImGui::TextDisabled("Position: unavailable");
-  ImGui::Text("Heading: %.1f deg", minimap::heading() * 57.2958f);
+  ImGui::Text("Heading: %.1f deg (%s)", minimap::heading() * 57.2958f, minimap::heading_locked() ? "truck axis" : "movement");
   uint64_t fp = 0;
   ImGui::Text("Map texture: %s (fp %016llx)", textures::current(&fp) ? "selected" : "none", static_cast<unsigned long long>(fp));
   if (ImGui::Button("Rescan offsets")) tracker::rescan();
@@ -95,9 +58,9 @@ void status_tab() {
 void map_tab() {
   auto& c = cfg();
   uint64_t fp = 0;
-  ID3D11ShaderResourceView* srv = textures::current(&fp);
+  ImTextureID tex = textures::current(&fp);
 
-  if (srv) {
+  if (tex) {
     MapCalibration cal;
     find_calibration(fp, cal);
     bool changed = false;
@@ -108,7 +71,7 @@ void map_tab() {
         "again.");
     const float preview = 360.0f;
     ImVec2 origin = ImGui::GetCursorScreenPos();
-    ImGui::Image(tex_ref(srv), {preview, preview});
+    ImGui::Image(tex_ref(tex), {preview, preview});
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
     tracker::Vec3 pos;
@@ -177,18 +140,18 @@ void map_tab() {
   ImGui::Text("Size filter: %d - %d px", c.min_capture_size_px, c.max_capture_size_px);
   for (const auto& t : textures::list()) {
     ImGui::PushID(t.id);
-    if (t.srv)
-      ImGui::Image(tex_ref(t.srv), {96, 96});
+    if (t.tex)
+      ImGui::Image(tex_ref(t.tex), {96, 96});
     else
       ImGui::Dummy({96, 96});
     ImGui::SameLine();
     ImGui::BeginGroup();
-    ImGui::Text("#%d  %ux%u  %s  mips %u", t.id, t.width, t.height, format_name(t.format), t.mips);
+    ImGui::Text("#%d  %ux%u  %s  mips %u", t.id, t.width, t.height, t.format, t.mips);
     if (t.hashed)
       ImGui::Text("fp %016llx%s", static_cast<unsigned long long>(t.fingerprint), t.calibrated ? "  (known map)" : "");
     else
       ImGui::TextDisabled("hashing...");
-    ImGui::BeginDisabled(!t.srv);
+    ImGui::BeginDisabled(!t.tex);
     if (ImGui::Button("Use as map")) textures::select(t.id);
     ImGui::EndDisabled();
     ImGui::EndGroup();
@@ -196,6 +159,7 @@ void map_tab() {
   }
 }
 
+#ifdef _WIN32
 void finder_tab() {
   auto& c = cfg();
   ImGui::TextWrapped(
@@ -264,6 +228,8 @@ void finder_tab() {
   if (ImGui::Combo("Up axis", &c.up_axis, axes, 3) && c.up_axis == 0) c.up_axis = 1;
 }
 
+#endif
+
 void options_tab() {
   auto& c = cfg();
   const char* anchors[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
@@ -295,10 +261,12 @@ void draw() {
         map_tab();
         ImGui::EndTabItem();
       }
+#ifdef _WIN32
       if (ImGui::BeginTabItem("Position")) {
         finder_tab();
         ImGui::EndTabItem();
       }
+#endif
       if (ImGui::BeginTabItem("Options")) {
         options_tab();
         ImGui::EndTabItem();

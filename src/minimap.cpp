@@ -19,6 +19,9 @@ bool has_last = false;
 float heading_rad = 0;
 float last_wa = 0, last_wb = 0;
 
+int axis_votes[4];
+int locked_axis = -1;
+
 ImVec2 rotate(ImVec2 p, float a) {
   float c = std::cos(a), s = std::sin(a);
   return {p.x * c - p.y * s, p.x * s + p.y * c};
@@ -53,7 +56,49 @@ MapPoint to_uv(float a, float b, const MapCalibration& cal) {
   return {x + 0.5f, y + 0.5f};
 }
 
-void update_heading(float wa, float wb, const MapPoint& uv) {
+bool axis_dir(int axis, float& da, float& db) {
+  tracker::Vec3 x, z;
+  if (!tracker::basis(x, z)) return false;
+  tracker::horizontal(axis < 2 ? x : z, da, db);
+  if (axis & 1) {
+    da = -da;
+    db = -db;
+  }
+  float len = std::hypot(da, db);
+  if (len < 1e-4f) return false;
+  da /= len;
+  db /= len;
+  return true;
+}
+
+void vote_axis(float ma, float mb) {
+  if (locked_axis >= 0) return;
+  float len = std::hypot(ma, mb);
+  if (len < 1e-4f) return;
+  ma /= len;
+  mb /= len;
+  for (int axis = 0; axis < 4; ++axis) {
+    float da, db;
+    if (axis_dir(axis, da, db) && da * ma + db * mb > 0.9f) ++axis_votes[axis];
+  }
+  int total = axis_votes[0] + axis_votes[1] + axis_votes[2] + axis_votes[3];
+  if (total < 40) return;
+  int best = static_cast<int>(std::max_element(axis_votes, axis_votes + 4) - axis_votes);
+  if (axis_votes[best] * 10 >= total * 8) locked_axis = best;
+  else if (total > 400) std::fill(axis_votes, axis_votes + 4, 0);
+}
+
+bool axis_heading(float wa, float wb, const MapCalibration& cal, float& out) {
+  float da, db;
+  if (locked_axis < 0 || !axis_dir(locked_axis, da, db)) return false;
+  MapPoint p0 = to_uv(wa, wb, cal), p1 = to_uv(wa + da * 10.0f, wb + db * 10.0f, cal);
+  out = std::atan2(p1.u - p0.u, -(p1.v - p0.v));
+  return true;
+}
+
+void update_heading(float wa, float wb, const MapPoint& uv, const MapCalibration& cal) {
+  float exact;
+  if (axis_heading(wa, wb, cal, exact)) heading_rad = exact;
   if (!has_last) {
     last_uv = uv;
     last_wa = wa;
@@ -64,6 +109,13 @@ void update_heading(float wa, float wb, const MapPoint& uv) {
   float moved = std::hypot(wa - last_wa, wb - last_wb);
   if (moved < 0.4f) return;
   if (moved < 50.0f) {
+    vote_axis(wa - last_wa, wb - last_wb);
+    if (locked_axis >= 0) {
+      last_uv = uv;
+      last_wa = wa;
+      last_wb = wb;
+      return;
+    }
     float target = std::atan2(uv.u - last_uv.u, -(uv.v - last_uv.v));
     float diff = std::remainder(target - heading_rad, 2.0f * 3.14159265f);
     heading_rad += diff * 0.35f;
@@ -127,6 +179,7 @@ void draw_arrow(ImDrawList* dl, ImVec2 c, float angle, float size) {
 void toggle() { shown = !shown; }
 bool visible() { return shown; }
 float heading() { return heading_rad; }
+bool heading_locked() { return locked_axis >= 0; }
 
 MapPoint world_to_uv(float a, float b) { return to_uv(a, b, calibration()); }
 
@@ -176,7 +229,7 @@ void draw() {
   if (have_pos) {
     tracker::horizontal(pos, a, b);
     uv = to_uv(a, b, cal);
-    update_heading(a, b, uv);
+    update_heading(a, b, uv, cal);
   }
   if (!shown) return;
 
@@ -191,9 +244,9 @@ void draw() {
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
 
   dl->AddRectFilled(tl, br, IM_COL32(15, 18, 22, alpha));
-  ID3D11ShaderResourceView* srv = textures::current();
+  ImTextureID tex = textures::current();
 
-  if (srv && have_pos) {
+  if (tex && have_pos) {
     float rot = c.rotate_with_player ? heading_rad : 0.0f;
     float half = 0.5f / std::max(c.zoom, 1.0f);
     ImVec2 corners[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
@@ -203,12 +256,12 @@ void draw() {
       ImVec2 o = rotate({corners[i].x * half, corners[i].y * half}, rot);
       uvs[i] = {uv.u + o.x, uv.v + o.y};
     }
-    dl->AddImageQuad(ImTextureRef(static_cast<ImTextureID>(reinterpret_cast<intptr_t>(srv))), screen[0], screen[1], screen[2],
+    dl->AddImageQuad(ImTextureRef(tex), screen[0], screen[1], screen[2],
                      screen[3], uvs[0], uvs[1], uvs[2], uvs[3], IM_COL32(255, 255, 255, alpha));
     draw_waypoints(dl, cal, uv, a, b, center, size, half, rot, alpha);
     if (c.show_player_arrow) draw_arrow(dl, center, c.rotate_with_player ? 0.0f : heading_rad, std::max(7.0f, size * 0.035f));
   } else {
-    const char* msg = !srv ? "No map texture\nPress F7 to pick one" : "No truck position\nPress F7 to find it";
+    const char* msg = !tex ? "No map texture\nPress F7 to pick one" : "No truck position\nPress F7 to find it";
     ImVec2 ts = ImGui::CalcTextSize(msg);
     dl->AddText({center.x - ts.x * 0.5f, center.y - ts.y * 0.5f}, IM_COL32(220, 220, 220, 255), msg);
   }

@@ -1,8 +1,8 @@
 #pragma once
-#include <string>
+#include <filesystem>
 
 namespace snowmap::log {
-void init(const std::wstring& path);
+void init(const std::filesystem::path& path);
 void write(const char* fmt, ...);
 }  // namespace snowmap::log
 

@@ -12,6 +12,7 @@ bool visible();
 void draw();
 bool player_uv(MapPoint& out);
 float heading();
+bool heading_locked();
 void add_waypoint();
 void clear_waypoints();
 void remove_waypoint(size_t index);

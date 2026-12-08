@@ -1,4 +1,4 @@
-#include "textures.h"
+#include "textures_d3d.h"
 
 #include <windows.h>
 
@@ -74,6 +74,47 @@ DXGI_FORMAT view_format(DXGI_FORMAT f) {
       return DXGI_FORMAT_BC7_UNORM;
     default:
       return f;
+  }
+}
+
+ImTextureID tex_id(ID3D11ShaderResourceView* srv) { return static_cast<ImTextureID>(reinterpret_cast<intptr_t>(srv)); }
+
+const char* format_name(DXGI_FORMAT f) {
+  switch (f) {
+    case DXGI_FORMAT_BC1_UNORM:
+    case DXGI_FORMAT_BC1_UNORM_SRGB:
+    case DXGI_FORMAT_BC1_TYPELESS:
+      return "BC1";
+    case DXGI_FORMAT_BC2_UNORM:
+    case DXGI_FORMAT_BC2_UNORM_SRGB:
+    case DXGI_FORMAT_BC2_TYPELESS:
+      return "BC2";
+    case DXGI_FORMAT_BC3_UNORM:
+    case DXGI_FORMAT_BC3_UNORM_SRGB:
+    case DXGI_FORMAT_BC3_TYPELESS:
+      return "BC3";
+    case DXGI_FORMAT_BC4_UNORM:
+    case DXGI_FORMAT_BC4_SNORM:
+    case DXGI_FORMAT_BC4_TYPELESS:
+      return "BC4";
+    case DXGI_FORMAT_BC5_UNORM:
+    case DXGI_FORMAT_BC5_SNORM:
+    case DXGI_FORMAT_BC5_TYPELESS:
+      return "BC5";
+    case DXGI_FORMAT_BC7_UNORM:
+    case DXGI_FORMAT_BC7_UNORM_SRGB:
+    case DXGI_FORMAT_BC7_TYPELESS:
+      return "BC7";
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
+    case DXGI_FORMAT_R8G8B8A8_TYPELESS:
+      return "RGBA8";
+    case DXGI_FORMAT_B8G8R8A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+    case DXGI_FORMAT_B8G8R8A8_TYPELESS:
+      return "BGRA8";
+    default:
+      return "other";
   }
 }
 
@@ -211,8 +252,8 @@ std::vector<Info> list() {
   std::vector<Info> out;
   MapCalibration cal;
   for (auto it = candidates.rbegin(); it != candidates.rend(); ++it)
-    out.push_back({it->id, it->srv, it->desc.Width, it->desc.Height, it->desc.MipLevels, it->desc.Format, it->fingerprint,
-                   it->hashed, it->hashed && find_calibration(it->fingerprint, cal)});
+    out.push_back({it->id, tex_id(it->srv), it->desc.Width, it->desc.Height, it->desc.MipLevels, format_name(it->desc.Format),
+                   it->fingerprint, it->hashed, it->hashed && find_calibration(it->fingerprint, cal)});
   return out;
 }
 
@@ -234,10 +275,10 @@ void unselect() {
   release(selected);
 }
 
-ID3D11ShaderResourceView* current(uint64_t* fingerprint) {
+ImTextureID current(uint64_t* fingerprint) {
   std::lock_guard lock(mtx);
   if (fingerprint) *fingerprint = selected.fingerprint;
-  return selected.srv;
+  return tex_id(selected.srv);
 }
 
 void shutdown() {

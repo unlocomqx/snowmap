@@ -14,26 +14,26 @@ namespace snowmap {
 using nlohmann::json;
 
 static Config config;
-static std::wstring dir;
+static std::filesystem::path dir;
 static std::map<uint64_t, MapCalibration> calibrations;
 static std::mutex cal_mtx;
 
 Config& cfg() { return config; }
-const std::wstring& data_dir() { return dir; }
-void set_data_dir(const std::wstring& d) { dir = d; }
+const std::filesystem::path& data_dir() { return dir; }
+void set_data_dir(const std::filesystem::path& d) { dir = d; }
 
-static std::wstring options_path() { return dir + L"options.json"; }
-static std::wstring maps_path() { return dir + L"maps.json"; }
+static std::filesystem::path options_path() { return dir / "options.json"; }
+static std::filesystem::path maps_path() { return dir / "maps.json"; }
 
-static bool read_json(const std::wstring& path, json& out) {
-  std::ifstream in(path.c_str());
+static bool read_json(const std::filesystem::path& path, json& out) {
+  std::ifstream in(path);
   if (!in) return false;
   out = json::parse(in, nullptr, false, true);
   return !out.is_discarded();
 }
 
-static bool write_json(const std::wstring& path, const json& j) {
-  std::ofstream out(path.c_str(), std::ios::trunc);
+static bool write_json(const std::filesystem::path& path, const json& j) {
+  std::ofstream out(path, std::ios::trunc);
   if (!out) return false;
   out << j.dump(2) << '\n';
   return static_cast<bool>(out);
@@ -119,13 +119,23 @@ bool load_config() {
   return ok;
 }
 
+#ifdef __APPLE__
+static constexpr const char* kHelp =
+    "Reload key (F6) rereads this file. Keys are macOS virtual key codes in decimal (F5=96 F6=97 F7=98 F8=100 F9=101, "
+    "'='=24, '-'=27); on laptop keyboards hold fn. pad_* are button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 "
+    "LB=256 RB=512 Options/Back=32 Menu/Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 DpadRight=8; pad_modifier_btn must be held "
+    "with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight.";
+#else
+static constexpr const char* kHelp =
+    "Reload key (F6) rereads this file. Keys are Windows virtual-key codes in decimal (F5=116 ... F9=120). pad_* are XInput "
+    "button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 "
+    "DpadRight=8; pad_modifier_btn must be held with the others. anchor: 0 TopLeft, 1 TopRight, 2 BottomLeft, 3 BottomRight. "
+    "up_axis: 1 = Y up, 2 = Z up.";
+#endif
+
 bool save_config() {
   json j = {
-      {"_help",
-       "Reload key (F6) rereads this file. Keys are Windows virtual-key codes in decimal (F5=116 ... F9=120). pad_* are XInput "
-       "button bitmasks, 0 disables: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 DpadUp=1 DpadDown=2 DpadLeft=4 "
-       "DpadRight=8; pad_modifier_btn must be held with the others. anchor: 0 TopLeft, 1 TopRight, 2 "
-       "BottomLeft, 3 BottomRight. up_axis: 1 = Y up, 2 = Z up."},
+      {"_help", kHelp},
       {"anchor", config.anchor},
       {"position_x", config.position_x},
       {"position_y", config.position_y},

@@ -16,7 +16,7 @@
 #include "input.h"
 #include "log.h"
 #include "minimap.h"
-#include "textures.h"
+#include "textures_d3d.h"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 

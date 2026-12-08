@@ -1,9 +1,10 @@
 # SnowMap
 
-A rotating minimap overlay for SnowRunner (Windows x64, DirectX 11). It draws the game's own map texture
-in a corner of the screen, centered on your truck. It needs no internet connection.
+A rotating minimap overlay for SnowRunner on Windows (x64, DirectX 11) and macOS (Steam, Apple Silicon and
+Intel, Metal). It draws the game's own map texture in a corner of the screen, centered on your truck. It needs
+no internet connection.
 
-## How it works
+## How it works (Windows)
 
 - `dinput8.dll` is a small proxy. It forwards DirectInput to the system DLL and loads `SnowMap.asi`.
   `SnowMap.asi` also works with Ultimate ASI Loader.
@@ -16,12 +17,12 @@ in a corner of the screen, centered on your truck. It needs no internet connecti
   from that object to the position is found with the built-in finder and saved in `options.json`.
 - The heading comes from the direction of movement.
 
-## Install
+## Install (Windows)
 
 Copy `SnowMap.asi` and `dinput8.dll` into `SnowRunner\Sources\Bin` (or run `install_minimap.bat`).
 On first run the mod creates `Bin\SnowMap\` with `options.json` and `snowmap.log` in it.
 
-## First-time setup (once per game build / map)
+## First-time setup (Windows, once per game build / map)
 
 1. Load a map, then press **F7** to open the debug window.
 2. **Position tab**: choose *Record driving* and drive for 20-30 s. Then stop the truck, choose
@@ -44,7 +45,7 @@ On first run the mod creates `Bin\SnowMap\` with `options.json` and `snowmap.log
 | F8 | Drop a waypoint at the truck |
 | F9 | Clear the waypoints on this map |
 
-Keys are Windows virtual-key codes in `options.json`.
+Keys are Windows virtual-key codes in `options.json` (macOS: `kVK_*` key codes, see below).
 
 Waypoints are the mod's own markers, saved per map in `maps.json`. The game's own map waypoint isn't read.
 Off-screen waypoints stick to the minimap edge, and the distance to the nearest one is shown at the bottom.
@@ -65,15 +66,51 @@ controls. For example, hold Back (`32`) and press D-pad Up (`1`) to toggle the m
 
 Buttons: A=4096 B=8192 X=16384 Y=32768 LB=256 RB=512 Back=32 Start=16 Up=1 Down=2 Left=4 Right=8.
 
-## Build (macOS or Linux, cross-compile)
+## macOS
+
+### Install
+
+1. Download `SnowMap-mac.zip` from the releases page and unzip it.
+2. Quit SnowRunner, then run `./install_mac.sh` in Terminal from the unzipped folder. Pass the path to
+   `SnowRunner.app` if it isn't in the default Steam library.
+3. Start the game from Steam. Settings and the log are in `~/Library/Application Support/SnowMap/`.
+
+The script renames the game's `lib_MR2_SpinTires.dylib` to `lib_MR2_SpinTires_orig.dylib` and puts SnowMap's
+library in its place. SnowMap loads the original and starts the game as usual.
+
+**Steam updates undo the install, so run `./install_mac.sh` again after every game update.** Run
+`./install_mac.sh --uninstall` (or verify the game files in Steam) to remove it.
+
+### Differences from Windows
+
+- No position setup is needed. The truck position and orientation come from the game's own exported
+  functions, so the Position tab isn't there.
+- The heading comes from the truck's orientation once the mod has learned which axis points forward. It
+  learns this from the first few seconds of driving and uses the direction of movement until then.
+- Pick and calibrate the map in the **Map tab** as in steps 3-4 above.
+- On MacBook keyboards press **fn** with the F-keys. Defaults: F5 = 96, F6 = 97, F7 = 98, `=` = 24,
+  `-` = 27, F8 = 100, F9 = 101.
+- Gamepads use the same `pad_*` bitmasks as on Windows, through the GameController framework.
+
+## Build (Windows DLLs, cross-compiled on macOS or Linux)
 
 ```sh
 brew install mingw-w64 cmake ninja
 ./build.sh
 ```
 
-Output goes to `dist/` and `SnowMap.zip`. CI builds every push. Pushing a `v*` tag publishes a release with
-`SnowMap.zip` attached.
+Output goes to `dist/` and `SnowMap.zip`.
+
+## Build (macOS)
+
+```sh
+brew install cmake ninja
+./build_mac.sh
+```
+
+Output goes to `dist-mac/` and `SnowMap-mac.zip` (universal arm64 + x86_64).
+
+CI builds both on every push. Pushing a `v*` tag publishes a release with both zips attached.
 
 ## Antivirus
 
