@@ -221,13 +221,46 @@ void draw_pois(ImDrawList* dl, const MapCalibration& cal, const MapPoint& uv, Im
   const ImU32 wood = IM_COL32(235, 205, 150, alpha);
   const ImU32 roof = IM_COL32(200, 70, 50, alpha);
   const float k = std::max(1.0f, size * 0.0035f);
+  const ImU32 white = IM_COL32(255, 255, 255, alpha);
   for (const auto& p : pois::current()) {
-    if (p.icon != "watchTowerImg") continue;
+    int kind = p.icon == "watchTowerImg"    ? 0
+               : p.icon == "garageImg"      ? 1
+               : p.icon == "fuelStationImg" ? 2
+               : p.icon == "trailerShopImg" ? 3
+               : p.icon == "upgradeCreateImg" ? 4
+                                              : -1;
+    if (kind < 0) continue;
     MapPoint q = to_uv(p.a, p.b, cal);
     ImVec2 d = rotate({(q.u - uv.u) / half * size * 0.5f, (q.v - uv.v) / half * size * 0.5f}, -rot);
     if (std::fabs(d.x) > limit || std::fabs(d.y) > limit) continue;
     const ImVec2 c{center.x + d.x, center.y + d.y};
     auto at = [&](float x, float y) { return ImVec2{c.x + x * k, c.y + y * k}; };
+    if (kind > 0) {
+      static const ImU32 fills[] = {0, IM_COL32(40, 110, 220, 255), IM_COL32(225, 60, 45, 255), IM_COL32(150, 80, 210, 255),
+                                    IM_COL32(60, 170, 70, 255)};
+      const ImU32 fill = (fills[kind] & 0x00ffffff) | (alpha << 24);
+      dl->AddRectFilled(at(-5.5f, -5.5f), at(5.5f, 5.5f), fill, 2.0f * k);
+      dl->AddRect(at(-5.5f, -5.5f), at(5.5f, 5.5f), outline, 2.0f * k, 0, 1.0f);
+      if (kind == 1) {
+        dl->AddTriangleFilled(at(-4.0f, -0.5f), at(0.0f, -4.0f), at(4.0f, -0.5f), white);
+        dl->AddRectFilled(at(-2.8f, -0.5f), at(2.8f, 3.8f), white);
+        dl->AddRectFilled(at(-1.2f, 1.0f), at(1.2f, 3.8f), fill);
+      } else if (kind == 2) {
+        dl->AddRectFilled(at(-3.2f, -3.8f), at(1.0f, 3.8f), white);
+        dl->AddRectFilled(at(-2.4f, -2.8f), at(0.2f, -0.8f), fill);
+        dl->AddLine(at(1.0f, -2.0f), at(3.0f, -0.5f), white, 1.2f * k);
+        dl->AddLine(at(3.0f, -0.5f), at(3.0f, 2.8f), white, 1.2f * k);
+      } else if (kind == 3) {
+        dl->AddRectFilled(at(-4.0f, -2.8f), at(2.5f, 1.8f), white);
+        dl->AddLine(at(2.5f, 0.5f), at(4.2f, 0.5f), white, 1.2f * k);
+        dl->AddCircleFilled(at(-2.0f, 2.8f), 1.3f * k, white);
+        dl->AddCircleFilled(at(0.5f, 2.8f), 1.3f * k, white);
+      } else {
+        dl->AddTriangleFilled(at(0.0f, -4.2f), at(4.0f, 0.2f), at(-4.0f, 0.2f), white);
+        dl->AddRectFilled(at(-1.6f, 0.2f), at(1.6f, 4.0f), white);
+      }
+      continue;
+    }
     for (float w : {2.6f, 1.2f}) {
       const ImU32 col = w > 2.0f ? outline : wood;
       dl->AddLine(at(-2.5f, 0.0f), at(-4.5f, 7.0f), col, w);
