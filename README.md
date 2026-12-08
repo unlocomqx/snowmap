@@ -113,6 +113,11 @@ brew install cmake ninja
 
 Output goes to `dist-mac/` and `SnowMap-mac.zip` (universal arm64 + x86_64).
 
+The mod has two parts: `lib_MR2_SpinTires.dylib`, a small loader that installs the hooks, and
+`snowmap_core.dylib`, which holds everything else. The loader reloads the core whenever the core file
+changes, so after the first install, run `./dev_mac.sh` to rebuild and push a new core while the game
+is running.
+
 CI builds both on every push. Pushing a `v*` tag publishes a release with both zips attached.
 
 ## Antivirus

@@ -13,7 +13,10 @@ done
 FW="$APP/Contents/Frameworks"
 LIB="$FW/lib_MR2_SpinTires.dylib"
 ORIG="$FW/lib_MR2_SpinTires_orig.dylib"
-SRC="$(cd "$(dirname "$0")" && pwd)/lib_MR2_SpinTires.dylib"
+CORE="$FW/snowmap_core.dylib"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SRC="$HERE/lib_MR2_SpinTires.dylib"
+SRC_CORE="$HERE/snowmap_core.dylib"
 
 is_ours() { grep -q "SnowMap loaded (macOS)" "$1" 2>/dev/null; }
 
@@ -35,11 +38,13 @@ if [ "$MODE" = uninstall ]; then
   fi
   [ -f "$ORIG" ] || { echo "Backup missing: $ORIG. Verify game files in Steam."; exit 1; }
   mv -f "$ORIG" "$LIB"
+  rm -f "$CORE"
   echo "SnowMap removed."
   exit 0
 fi
 
 [ -f "$SRC" ] || { echo "Missing $SRC"; exit 1; }
+[ -f "$SRC_CORE" ] || { echo "Missing $SRC_CORE"; exit 1; }
 
 if is_ours "$LIB"; then
   [ -f "$ORIG" ] || { echo "Backup missing: $ORIG. Verify game files in Steam, then run this again."; exit 1; }
@@ -47,9 +52,11 @@ else
   mv -f "$LIB" "$ORIG"
 fi
 
-cp -f "$SRC" "$LIB"
-xattr -d com.apple.quarantine "$LIB" 2>/dev/null || true
-codesign -f -s - "$LIB" >/dev/null 2>&1 || true
+for pair in "$SRC:$LIB" "$SRC_CORE:$CORE"; do
+  cp -f "${pair%%:*}" "${pair#*:}"
+  xattr -d com.apple.quarantine "${pair#*:}" 2>/dev/null || true
+  codesign -f -s - "${pair#*:}" >/dev/null 2>&1 || true
+done
 mkdir -p "${HOME}/Library/Application Support/SnowMap"
 echo "SnowMap installed into $FW"
 echo "Run this again after every game update."

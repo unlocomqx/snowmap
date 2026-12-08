@@ -33,8 +33,6 @@ std::mutex mtx;
 std::vector<Event> queue;
 std::atomic<bool> keys[256];
 std::atomic<bool> capture_mouse, capture_keyboard;
-id monitor;
-id resign_observer;
 bool debug_cursor;
 int saved_relative = -1;
 
@@ -132,6 +130,8 @@ void set_key(int code, bool down) {
   if (code >= 0 && code < 256) keys[code] = down;
 }
 
+}  // namespace
+
 void clear_keys() {
   for (auto& k : keys) k = false;
   push({Kind::Focus});
@@ -207,6 +207,8 @@ NSEvent* on_event(NSEvent* ev) {
   }
 }
 
+namespace {
+
 uint32_t pad_buttons() {
   uint32_t out = 0;
   for (GCController* c in [GCController controllers]) {
@@ -256,23 +258,6 @@ void apply_cursor(bool on) {
 
 }  // namespace
 
-void install() {
-  dispatch_async(dispatch_get_main_queue(), ^{
-    if (monitor) return;
-    NSEventMask mask = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged | NSEventMaskMouseMoved |
-                       NSEventMaskLeftMouseDragged | NSEventMaskRightMouseDragged | NSEventMaskOtherMouseDragged |
-                       NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp | NSEventMaskRightMouseDown |
-                       NSEventMaskRightMouseUp | NSEventMaskOtherMouseDown | NSEventMaskOtherMouseUp |
-                       NSEventMaskScrollWheel;
-    monitor = [NSEvent addLocalMonitorForEventsMatchingMask:mask handler:^NSEvent*(NSEvent* ev) { return on_event(ev); }];
-    resign_observer = [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidResignActiveNotification
-                                                                        object:nil
-                                                                         queue:nil
-                                                                    usingBlock:^(NSNotification*) { clear_keys(); }];
-    LOG("input: event monitor %s", monitor ? "installed" : "failed");
-  });
-}
-
 void poll(float dt, bool keyboard_captured) {
   hotkeys::process([](int code) { return code >= 0 && code < 256 && keys[code].load(); },
                    hotkeys::pad_wanted() ? pad_buttons() : 0, keyboard_captured, dt);
@@ -314,6 +299,11 @@ void set_debug_cursor(bool on) {
   if (on == debug_cursor) return;
   debug_cursor = on;
   dispatch_async(dispatch_get_main_queue(), ^{ apply_cursor(on); });
+}
+
+void shutdown() {
+  set_capture(false, false);
+  set_debug_cursor(false);
 }
 
 }  // namespace snowmap::input

@@ -11,13 +11,19 @@ namespace snowmap::log {
 static FILE* file;
 static std::mutex mtx;
 
-void init(const std::filesystem::path& path) {
+void init(const std::filesystem::path& path, bool append) {
   std::lock_guard lock(mtx);
 #ifdef _WIN32
-  if (!file) file = _wfopen(path.c_str(), L"w");
+  if (!file) file = _wfopen(path.c_str(), append ? L"a" : L"w");
 #else
-  if (!file) file = fopen(path.c_str(), "w");
+  if (!file) file = fopen(path.c_str(), append ? "a" : "w");
 #endif
+}
+
+void close() {
+  std::lock_guard lock(mtx);
+  if (file) fclose(file);
+  file = nullptr;
 }
 
 void write(const char* fmt, ...) {

@@ -45,13 +45,24 @@ elseif(APPLE)
   target_compile_options(imgui PRIVATE -fobjc-arc -fvisibility=hidden)
   set_target_properties(imgui PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-  add_library(snowmap SHARED ${COMMON}
-    src/mac/main.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/levelmap.mm src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
-  target_include_directories(snowmap PRIVATE src src/mac third_party/json)
-  target_compile_options(snowmap PRIVATE -Wall -Wextra -fvisibility=hidden $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
-  target_link_libraries(snowmap PRIVATE imgui "-framework Foundation" "-framework AppKit" "-framework Metal"
+  set(MAC_FLAGS -Wall -Wextra -fvisibility=hidden $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+
+  add_library(snowmap_core SHARED ${COMMON}
+    src/mac/core.mm src/mac/tracker.cpp src/mac/terrain.mm src/mac/levelmap.mm src/mac/gamewaypoints.cpp src/mac/textures.mm src/mac/input.mm src/mac/overlay.mm)
+  target_include_directories(snowmap_core PRIVATE src src/mac third_party/json)
+  target_compile_options(snowmap_core PRIVATE ${MAC_FLAGS})
+  target_link_libraries(snowmap_core PRIVATE imgui "-framework Foundation" "-framework AppKit" "-framework Metal"
     "-framework QuartzCore" "-framework GameController")
+  target_link_options(snowmap_core PRIVATE -Wl,-install_name,@rpath/snowmap_core.dylib -Wl,-exported_symbol,_snowmap_core_init
+    -Wl,-dead_strip -Wl,-x)
+  set_target_properties(snowmap_core PROPERTIES PREFIX "" SUFFIX ".dylib")
+
+  add_library(snowmap SHARED src/log.cpp src/mac/loader.mm)
+  target_include_directories(snowmap PRIVATE src src/mac)
+  target_compile_options(snowmap PRIVATE ${MAC_FLAGS})
+  target_link_libraries(snowmap PRIVATE "-framework Foundation" "-framework AppKit" "-framework Metal" "-framework QuartzCore")
   target_link_options(snowmap PRIVATE -Wl,-install_name,@rpath/lib_MR2_SpinTires.dylib -Wl,-rpath,@loader_path -Wl,-exported_symbol,_main
     -Wl,-dead_strip -Wl,-x)
   set_target_properties(snowmap PROPERTIES PREFIX "" OUTPUT_NAME lib_MR2_SpinTires SUFFIX ".dylib")
+  add_dependencies(snowmap snowmap_core)
 endif()
