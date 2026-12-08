@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <mutex>
 #include <shared_mutex>
 #include <string>
@@ -32,6 +33,7 @@ Clock::time_point next_check;
 std::recursive_mutex frame_mtx;
 std::shared_mutex core_mtx;
 const SnowmapCore* core;
+std::map<std::string, std::string> stash;
 
 id<MTLCommandQueue> game_queue;
 id<MTLCommandQueue> own_queue;
@@ -67,6 +69,17 @@ bool file_stamp(fs::file_time_type& t, uintmax_t& size) {
   return !ec;
 }
 
+void stash_put(const char* key, const void* data, size_t size) {
+  stash[key].assign(static_cast<const char*>(data), size);
+}
+
+const void* stash_get(const char* key, size_t* size) {
+  auto it = stash.find(key);
+  if (it == stash.end()) return nullptr;
+  if (size) *size = it->second.size();
+  return it->second.data();
+}
+
 void load_core(bool reload) {
   if (!file_stamp(loaded_time, loaded_size)) {
     LOG("loader: core not found at %s", core_path.c_str());
@@ -94,7 +107,7 @@ void load_core(bool reload) {
   }
   if (core) core->shutdown();
   core = nullptr;
-  SnowmapHost host{kSnowmapCoreVersion, game_lib, reload};
+  SnowmapHost host{kSnowmapCoreVersion, game_lib, reload, stash_put, stash_get};
   const SnowmapCore* c = init(&host);
   if (!c || c->version != kSnowmapCoreVersion) {
     LOG("loader: core init failed");

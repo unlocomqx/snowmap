@@ -1,13 +1,16 @@
 #pragma once
+#include <cstddef>
 
 extern "C" {
 
-constexpr int kSnowmapCoreVersion = 1;
+constexpr int kSnowmapCoreVersion = 2;
 
 struct SnowmapHost {
   int version;
   void* game_lib;
   bool reload;
+  void (*stash_put)(const char* key, const void* data, size_t size);
+  const void* (*stash_get)(const char* key, size_t* size);
 };
 
 struct SnowmapCore {

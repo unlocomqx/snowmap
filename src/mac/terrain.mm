@@ -27,6 +27,7 @@ namespace {
 constexpr const char* kNavigation = "_ZZN7combine16SINGLETON_OBJECTINS_18MINIMAP_NAVIGATIONEE7GetThisEvE6s_this";
 constexpr size_t kHeightMapOffset = 0x18;
 constexpr uint32_t kMaxOutput = 2048;
+constexpr const char* kStashKey = "terrain.heightmap";
 
 struct HeightMap {
   float origin_x, origin_z;
@@ -49,6 +50,7 @@ std::string status_text = "waiting for a level";
 Key seen, built;
 int stable_frames;
 std::atomic<bool> busy;
+bool restored;
 
 void set_status(std::string s) {
   std::lock_guard lock(status_mtx);
@@ -312,39 +314,17 @@ void solve_orientation() {
   LOG("terrain: orientation set to flip_x=%d rotation=%d", best.cal.flip_x, best.cal.rotation);
 }
 
-}  // namespace
-
-void update(id<MTLDevice> device) {
-  solve_orientation();
-  gamewaypoints::poll();
-  if (busy) return;
-  HeightMap hm;
-  if (!read_height_map(hm)) {
-    stable_frames = 0;
-    seen = {};
-    return;
-  }
-  Key key{hm.data, hm.width, hm.height, hm.origin_x, hm.origin_z, hm.size_x, hm.size_z, hm.max_height};
-  if (key == built) return;
-  if (!(key == seen)) {
-    seen = key;
-    stable_frames = 0;
-    return;
-  }
-  if (++stable_frames < 30) return;
-
-  LOG("terrain: heightmap %ux%u origin %.1f,%.1f size %.1f x %.1f max %.1f", hm.width, hm.height, hm.origin_x, hm.origin_z,
-      hm.size_x, hm.size_z, hm.max_height);
-  std::vector<uint8_t> heights(hm.data, hm.data + static_cast<size_t>(hm.width) * hm.height);
+void start_build(id<MTLDevice> device, const HeightMap& hm, std::vector<uint8_t> heights) {
   uint64_t fp = 0x9e3779b97f4a7c16ull;
   fp = fnv(&hm.width, sizeof hm.width * 2, fp);
   fp = fnv(&hm.origin_x, sizeof(float) * 4, fp);
   fp = fnv(heights.data(), heights.size(), fp);
-  built = key;
   {
     std::lock_guard lock(terrain_mtx);
     if (current && current->fp == fp) return;
   }
+  LOG("terrain: heightmap %ux%u origin %.1f,%.1f size %.1f x %.1f max %.1f", hm.width, hm.height, hm.origin_x, hm.origin_z,
+      hm.size_x, hm.size_z, hm.max_height);
   busy = true;
   set_status("building map...");
   auto terrain = std::make_shared<Terrain>();
@@ -362,8 +342,54 @@ void update(id<MTLDevice> device) {
   });
 }
 
+bool restore(id<MTLDevice> device) {
+  std::string blob;
+  if (!mac::stash_get(kStashKey, blob) || blob.size() <= sizeof(HeightMap)) return false;
+  HeightMap hm;
+  std::memcpy(&hm, blob.data(), sizeof hm);
+  if (blob.size() - sizeof hm != static_cast<size_t>(hm.width) * hm.height) return false;
+  LOG("terrain: restoring heightmap after reload");
+  start_build(device, hm, std::vector<uint8_t>(blob.begin() + sizeof hm, blob.end()));
+  return true;
+}
+
+}  // namespace
+
+void update(id<MTLDevice> device) {
+  solve_orientation();
+  gamewaypoints::poll();
+  if (busy) return;
+  HeightMap hm;
+  if (!read_height_map(hm)) {
+    stable_frames = 0;
+    seen = {};
+    if (!restored) restored = true, restore(device);
+    return;
+  }
+  Key key{hm.data, hm.width, hm.height, hm.origin_x, hm.origin_z, hm.size_x, hm.size_z, hm.max_height};
+  if (key == built) return;
+  if (!(key == seen)) {
+    seen = key;
+    stable_frames = 0;
+    return;
+  }
+  if (++stable_frames < 30) return;
+  built = key;
+  restored = true;
+  start_build(device, hm, std::vector<uint8_t>(hm.data, hm.data + static_cast<size_t>(hm.width) * hm.height));
+}
+
 void shutdown() {
   for (int i = 0; busy && i < 500; ++i) usleep(10000);
+  std::shared_ptr<const Terrain> t;
+  {
+    std::lock_guard lock(terrain_mtx);
+    t = current;
+  }
+  if (!t) return;
+  std::string blob(reinterpret_cast<const char*>(&t->hm), sizeof t->hm);
+  blob.append(reinterpret_cast<const char*>(t->heights.data()), t->heights.size());
+  mac::stash_put(kStashKey, blob);
 }
 
 void reset_calibration() {

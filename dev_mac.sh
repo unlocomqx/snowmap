@@ -4,27 +4,37 @@ cd "$(dirname "$0")"
 
 APP="${1:-${HOME}/Library/Application Support/Steam/steamapps/common/SnowRunner/SnowRunner.app}"
 FW="$APP/Contents/Frameworks"
+LIB="$FW/lib_MR2_SpinTires.dylib"
 
 cmake --build build-mac
 
-if ! grep -q "SnowMap loaded (macOS)" "$FW/lib_MR2_SpinTires.dylib" 2>/dev/null; then
+if ! grep -q "SnowMap loaded (macOS)" "$LIB" 2>/dev/null; then
   echo "Loader not installed. Run ./build_mac.sh && dist-mac/install_mac.sh first."
   exit 1
 fi
 
-TMP="$FW/.snowmap_core.dylib.tmp"
-cp -f build-mac/snowmap_core.dylib "$TMP"
-codesign -f -s - "$TMP" >/dev/null 2>&1 || true
-mv -f "$TMP" "$FW/snowmap_core.dylib"
+sign_into() {
+  local tmp="$1/.$(basename "$2").tmp"
+  cp -f "$3" "$tmp"
+  codesign -f -s - "$tmp" >/dev/null 2>&1 || true
+  mv -f "$tmp" "$2"
+}
 
-if ! cmp -s build-mac/lib_MR2_SpinTires.dylib "$FW/lib_MR2_SpinTires.dylib"; then
+SIGN_DIR="$(mktemp -d)"
+trap 'rm -rf "$SIGN_DIR"' EXIT
+cp -f build-mac/lib_MR2_SpinTires.dylib "$SIGN_DIR/lib_MR2_SpinTires.dylib"
+codesign -f -s - "$SIGN_DIR/lib_MR2_SpinTires.dylib" >/dev/null 2>&1 || true
+
+if ! cmp -s "$SIGN_DIR/lib_MR2_SpinTires.dylib" "$LIB"; then
   if pgrep -xq SnowRunner; then
-    echo "Core pushed. Loader changed too: restart the game after running install_mac.sh."
-  else
-    cp -f build-mac/lib_MR2_SpinTires.dylib "$FW/lib_MR2_SpinTires.dylib"
-    codesign -f -s - "$FW/lib_MR2_SpinTires.dylib" >/dev/null 2>&1 || true
-    echo "Core and loader installed."
+    echo "Loader changed: quit SnowRunner and run ./dev_mac.sh again."
+    exit 1
   fi
-else
-  echo "Core pushed$(pgrep -xq SnowRunner && echo '; game reloads it in ~2 s')."
+  cp -f "$SIGN_DIR/lib_MR2_SpinTires.dylib" "$LIB"
+  sign_into "$FW" "$FW/snowmap_core.dylib" build-mac/snowmap_core.dylib
+  echo "Loader and core installed."
+  exit 0
 fi
+
+sign_into "$FW" "$FW/snowmap_core.dylib" build-mac/snowmap_core.dylib
+echo "Core pushed$(pgrep -xq SnowRunner && echo '; game reloads it in ~2 s')."
