@@ -72,7 +72,8 @@ brew install mingw-w64 cmake ninja
 ./build.sh
 ```
 
-Output goes to `dist/` and `SnowMap.zip`.
+Output goes to `dist/` and `SnowMap.zip`. CI builds every push. Pushing a `v*` tag publishes a release with
+`SnowMap.zip` attached.
 
 ## Antivirus
 
