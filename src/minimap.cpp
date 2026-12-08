@@ -11,6 +11,18 @@
 
 namespace snowmap::minimap {
 
+MapPoint to_uv(float a, float b, const MapCalibration& cal) {
+  float size = cal.world_size > 1.0f ? cal.world_size : 1.0f;
+  float x = (a - cal.center_x) / size * (cal.flip_x ? -1.0f : 1.0f);
+  float y = (b - cal.center_y) / size * (cal.flip_y ? -1.0f : 1.0f);
+  for (int i = 0; i < (cal.rotation & 3); ++i) {
+    float t = x;
+    x = -y;
+    y = t;
+  }
+  return {x + 0.5f, y + 0.5f};
+}
+
 namespace {
 
 bool shown = true;
@@ -42,18 +54,6 @@ MapCalibration calibration() {
 void store(uint64_t fp, const MapCalibration& cal) {
   set_calibration(fp, cal);
   if (fp) save_calibrations();
-}
-
-MapPoint to_uv(float a, float b, const MapCalibration& cal) {
-  float size = cal.world_size > 1.0f ? cal.world_size : 1.0f;
-  float x = (a - cal.center_x) / size * (cal.flip_x ? -1.0f : 1.0f);
-  float y = (b - cal.center_y) / size * (cal.flip_y ? -1.0f : 1.0f);
-  for (int i = 0; i < (cal.rotation & 3); ++i) {
-    float t = x;
-    x = -y;
-    y = t;
-  }
-  return {x + 0.5f, y + 0.5f};
 }
 
 bool axis_dir(int axis, float& da, float& db) {

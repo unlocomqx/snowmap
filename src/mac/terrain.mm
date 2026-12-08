@@ -5,13 +5,16 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <vector>
 
 #include "config.h"
 #include "log.h"
+#include "minimap.h"
 #include "platform.h"
 #include "textures_metal.h"
+#include "tracker.h"
 
 namespace snowmap::terrain {
 
@@ -91,34 +94,49 @@ float contour_step(float range) {
   return 200.0f;
 }
 
-void build(id<MTLDevice> device, HeightMap hm, std::vector<uint8_t> heights, uint64_t fp) {
+struct Terrain {
+  HeightMap hm;
+  std::vector<uint8_t> heights;
+  uint64_t fp;
+  float extent, cx, cz;
+};
+
+std::mutex terrain_mtx;
+std::shared_ptr<const Terrain> current;
+
+float height_at(const Terrain& t, float x, float z, bool& inside) {
+  const HeightMap& hm = t.hm;
   const uint32_t w = hm.width, h = hm.height;
+  float gx = (x - hm.origin_x) / hm.size_x * w - 0.5f;
+  float gz = (z - hm.origin_z) / hm.size_z * h - 0.5f;
+  inside = gx >= -0.5f && gz >= -0.5f && gx <= w - 0.5f && gz <= h - 0.5f;
+  gx = std::clamp(gx, 0.0f, static_cast<float>(w - 1));
+  gz = std::clamp(gz, 0.0f, static_cast<float>(h - 1));
+  uint32_t x0 = static_cast<uint32_t>(gx), z0 = static_cast<uint32_t>(gz);
+  uint32_t x1 = std::min(x0 + 1, w - 1), z1 = std::min(z0 + 1, h - 1);
+  float fx = gx - x0, fz = gz - z0;
+  const uint8_t* d = t.heights.data();
+  float a = d[z0 * w + x0] + (d[z0 * w + x1] - d[z0 * w + x0]) * fx;
+  float b = d[z1 * w + x0] + (d[z1 * w + x1] - d[z1 * w + x0]) * fx;
+  return (a + (b - a) * fz) * hm.max_height / 255.0f;
+}
+
+void build(id<MTLDevice> device, std::shared_ptr<const Terrain> terrain) {
+  const Terrain& t = *terrain;
+  const HeightMap& hm = t.hm;
+  const uint32_t w = hm.width, h = hm.height;
+  const uint64_t fp = t.fp;
   const float scale = hm.max_height / 255.0f;
   uint8_t lo = 255, hi = 0;
-  for (uint8_t v : heights) {
+  for (uint8_t v : t.heights) {
     lo = std::min(lo, v);
     hi = std::max(hi, v);
   }
   const float h_lo = lo * scale, h_hi = std::max(hi * scale, h_lo + 1.0f);
 
-  const float extent = std::max(hm.size_x, hm.size_z);
-  const float cx = hm.origin_x + hm.size_x * 0.5f, cz = hm.origin_z + hm.size_z * 0.5f;
+  const float extent = t.extent, cx = t.cx, cz = t.cz;
   const uint32_t n = std::clamp<uint32_t>(std::max(w, h), 256, kMaxOutput);
   const float step = extent / static_cast<float>(n);
-
-  auto sample = [&](float x, float z, bool& inside) {
-    float gx = (x - hm.origin_x) / hm.size_x * w - 0.5f;
-    float gz = (z - hm.origin_z) / hm.size_z * h - 0.5f;
-    inside = gx >= -0.5f && gz >= -0.5f && gx <= w - 0.5f && gz <= h - 0.5f;
-    gx = std::clamp(gx, 0.0f, static_cast<float>(w - 1));
-    gz = std::clamp(gz, 0.0f, static_cast<float>(h - 1));
-    uint32_t x0 = static_cast<uint32_t>(gx), z0 = static_cast<uint32_t>(gz);
-    uint32_t x1 = std::min(x0 + 1, w - 1), z1 = std::min(z0 + 1, h - 1);
-    float fx = gx - x0, fz = gz - z0;
-    float a = heights[z0 * w + x0] + (heights[z0 * w + x1] - heights[z0 * w + x0]) * fx;
-    float b = heights[z1 * w + x0] + (heights[z1 * w + x1] - heights[z1 * w + x0]) * fx;
-    return (a + (b - a) * fz) * scale;
-  };
 
   std::vector<float> field(static_cast<size_t>(n) * n);
   std::vector<uint8_t> inside_mask(field.size());
@@ -127,7 +145,7 @@ void build(id<MTLDevice> device, HeightMap hm, std::vector<uint8_t> heights, uin
     for (uint32_t i = 0; i < n; ++i) {
       float x = cx - extent * 0.5f + (i + 0.5f) * step;
       bool in;
-      field[j * n + i] = sample(x, z, in);
+      field[j * n + i] = height_at(t, x, z, in);
       inside_mask[j * n + i] = in;
     }
   }
@@ -173,6 +191,10 @@ void build(id<MTLDevice> device, HeightMap hm, std::vector<uint8_t> heights, uin
     save_calibrations();
   }
   textures::use_generated(device, rgba.data(), n, fp);
+  {
+    std::lock_guard lock(terrain_mtx);
+    current = terrain;
+  }
 
   char buf[160];
   snprintf(buf, sizeof buf, "map %ux%u from %ux%u heightmap, %.0f x %.0f m, heights %.0f-%.0f m", n, n, w, h, hm.size_x,
@@ -181,9 +203,92 @@ void build(id<MTLDevice> device, HeightMap hm, std::vector<uint8_t> heights, uin
   LOG("terrain: %s (fp %016llx)", buf, static_cast<unsigned long long>(fp));
 }
 
+struct Sample {
+  float a, b, y;
+};
+
+std::vector<Sample> samples;
+uint64_t sample_fp, solved_fp;
+
+float orientation_error(const Terrain& t, const MapCalibration& cal, float& offset) {
+  std::vector<float> r;
+  r.reserve(samples.size());
+  for (const Sample& s : samples) {
+    minimap::MapPoint uv = minimap::to_uv(s.a, s.b, cal);
+    bool inside;
+    float h = height_at(t, t.cx + (uv.u - 0.5f) * t.extent, t.cz + (uv.v - 0.5f) * t.extent, inside);
+    if (inside) r.push_back(s.y - h);
+  }
+  if (r.size() < samples.size() * 8 / 10) return INFINITY;
+  std::vector<float> sorted = r;
+  std::nth_element(sorted.begin(), sorted.begin() + sorted.size() / 2, sorted.end());
+  offset = sorted[sorted.size() / 2];
+  float sum = 0;
+  for (float v : r) sum += std::fabs(v - offset);
+  return sum / r.size();
+}
+
+void solve_orientation() {
+  std::shared_ptr<const Terrain> t;
+  {
+    std::lock_guard lock(terrain_mtx);
+    t = current;
+  }
+  if (!t || solved_fp == t->fp) return;
+  if (sample_fp != t->fp) {
+    samples.clear();
+    sample_fp = t->fp;
+  }
+  tracker::Vec3 p;
+  if (!tracker::position(p)) return;
+  float a, b;
+  tracker::horizontal(p, a, b);
+  float y = cfg().up_axis == 2 ? p.z : p.y;
+  if (!samples.empty() && std::hypot(a - samples.back().a, b - samples.back().b) < 10.0f) return;
+  samples.push_back({a, b, y});
+  if (samples.size() == 1) LOG("terrain: truck at %.1f, %.1f, height %.1f", a, b, y);
+  if (samples.size() < 15) return;
+
+  MapCalibration base;
+  if (!find_calibration(t->fp, base)) return;
+  struct Result {
+    MapCalibration cal;
+    float err, offset;
+  };
+  std::vector<Result> results;
+  for (int flip = 0; flip < 2; ++flip) {
+    for (int rot = 0; rot < 4; ++rot) {
+      Result r{base, 0, 0};
+      r.cal.flip_x = flip;
+      r.cal.flip_y = false;
+      r.cal.rotation = rot;
+      r.err = orientation_error(*t, r.cal, r.offset);
+      results.push_back(r);
+    }
+  }
+  std::sort(results.begin(), results.end(), [](const Result& x, const Result& y) { return x.err < y.err; });
+  const Result& best = results[0];
+  bool confident = best.err < 3.0f && results[1].err > best.err * 2.0f;
+  if (!confident && samples.size() < 80) return;
+
+  solved_fp = t->fp;
+  for (const Result& r : results)
+    LOG("terrain: orientation flip_x=%d rotation=%d error %.2f m offset %.2f m", r.cal.flip_x, r.cal.rotation, r.err, r.offset);
+  if (!confident) {
+    LOG("terrain: orientation inconclusive after %zu samples", samples.size());
+    return;
+  }
+  if (base.flip_x != best.cal.flip_x || base.flip_y != best.cal.flip_y || base.rotation != best.cal.rotation) {
+    set_calibration(t->fp, best.cal);
+    save_calibrations();
+  }
+  LOG("terrain: orientation set to flip_x=%d rotation=%d", best.cal.flip_x, best.cal.rotation);
+}
+
 }  // namespace
 
 void update(id<MTLDevice> device) {
+  solve_orientation();
   if (busy) return;
   HeightMap hm;
   if (!read_height_map(hm)) {
@@ -210,9 +315,16 @@ void update(id<MTLDevice> device) {
   built = key;
   busy = true;
   set_status("building map...");
+  auto terrain = std::make_shared<Terrain>();
+  terrain->hm = hm;
+  terrain->heights = std::move(heights);
+  terrain->fp = fp;
+  terrain->extent = std::max(hm.size_x, hm.size_z);
+  terrain->cx = hm.origin_x + hm.size_x * 0.5f;
+  terrain->cz = hm.origin_z + hm.size_z * 0.5f;
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     @autoreleasepool {
-      build(device, hm, std::move(heights), fp);
+      build(device, terrain);
     }
     busy = false;
   });

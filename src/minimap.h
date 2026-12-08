@@ -1,6 +1,8 @@
 #pragma once
 #include <cstddef>
 
+#include "config.h"
+
 namespace snowmap::minimap {
 
 struct MapPoint {
@@ -17,5 +19,6 @@ void add_waypoint();
 void clear_waypoints();
 void remove_waypoint(size_t index);
 MapPoint world_to_uv(float a, float b);
+MapPoint to_uv(float a, float b, const MapCalibration& cal);
 
 }  // namespace snowmap::minimap
