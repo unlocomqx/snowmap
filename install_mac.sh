@@ -57,6 +57,8 @@ for pair in "$SRC:$LIB" "$SRC_CORE:$CORE"; do
   xattr -d com.apple.quarantine "${pair#*:}" 2>/dev/null || true
   codesign -f -s - "${pair#*:}" >/dev/null 2>&1 || true
 done
-mkdir -p "${HOME}/Library/Application Support/SnowMap"
+DATA="${HOME}/Library/Application Support/SnowMap"
+mkdir -p "$DATA/maps"
+[ -d "$HERE/maps" ] && cp -f "$HERE/maps/"*.jpg "$DATA/maps/"
 echo "SnowMap installed into $FW"
 echo "Run this again after every game update."
