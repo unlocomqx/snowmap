@@ -20,9 +20,10 @@ SRC_CORE="$HERE/snowmap_core.dylib"
 
 is_ours() { grep -q "SnowMap loaded (macOS)" "$1" 2>/dev/null; }
 
-CHAINED="$FW/lib_MR2_SpinTires_snowcam_next.dylib"
-if grep -q "SnowCamReset loaded (macOS)" "$LIB" 2>/dev/null; then
-  [ -f "$CHAINED" ] || { echo "SnowCamReset backup missing: $CHAINED. Verify game files in Steam."; exit 1; }
+if grep -qE "(SnowExtraKeys|SnowCamReset) loaded \(macOS\)" "$LIB" 2>/dev/null; then
+  CHAINED="$FW/lib_MR2_SpinTires_extrakeys_next.dylib"
+  [ -f "$CHAINED" ] || CHAINED="$FW/lib_MR2_SpinTires_snowcam_next.dylib"
+  [ -f "$CHAINED" ] || { echo "SnowExtraKeys backup missing: $CHAINED. Verify game files in Steam."; exit 1; }
   LIB="$CHAINED"
 fi
 
