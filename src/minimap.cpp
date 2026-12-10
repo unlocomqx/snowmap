@@ -7,6 +7,7 @@
 #include "config.h"
 #include "imgui.h"
 #include "log.h"
+#include "overlay.h"
 #include "textures.h"
 #include "tracker.h"
 
@@ -333,6 +334,31 @@ void draw_arrow(ImDrawList* dl, ImVec2 c, float angle, float size) {
   dl->AddPolyline(pts, 4, IM_COL32(20, 20, 20, 255), ImDrawFlags_Closed, 1.5f);
 }
 
+void handle_drag(ImVec2& tl, float size) {
+  auto& c = cfg();
+  ImGuiIO& io = ImGui::GetIO();
+  ImGui::SetNextWindowPos(tl);
+  ImGui::SetNextWindowSize({size, size});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
+                                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+  if (ImGui::Begin("##minimap_drag", nullptr, flags)) {
+    ImGui::InvisibleButton("##drag", {size, size});
+    if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    if (ImGui::IsItemActive() && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+      tl.x = std::clamp(tl.x + io.MouseDelta.x, 0.0f, std::max(0.0f, io.DisplaySize.x - size));
+      tl.y = std::clamp(tl.y + io.MouseDelta.y, 0.0f, std::max(0.0f, io.DisplaySize.y - size));
+      if (c.anchor == 4) c.anchor = 0;
+      c.position_x = (c.anchor & 1) ? io.DisplaySize.x - tl.x - size : tl.x;
+      c.position_y = (c.anchor & 2) ? io.DisplaySize.y - tl.y - size : tl.y;
+    }
+    if (ImGui::IsItemDeactivated()) save_config();
+  }
+  ImGui::End();
+  ImGui::PopStyleVar(2);
+}
+
 }  // namespace
 
 void toggle() { shown = !shown; }
@@ -397,6 +423,7 @@ void draw() {
   float size = c.size_px;
   ImVec2 tl{c.anchor == 4 ? (io.DisplaySize.x - size) * 0.5f : (c.anchor & 1) ? io.DisplaySize.x - c.position_x - size : c.position_x,
             (c.anchor & 2) ? io.DisplaySize.y - c.position_y - size : c.position_y};
+  if (overlay::debug_visible()) handle_drag(tl, size);
   ImVec2 br{tl.x + size, tl.y + size};
   ImVec2 center{tl.x + size * 0.5f, tl.y + size * 0.5f};
   ImU32 alpha = static_cast<ImU32>(std::clamp(c.opacity, 0.0f, 1.0f) * 255.0f);
