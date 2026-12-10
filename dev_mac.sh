@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 APP="${1:-${HOME}/Library/Application Support/Steam/steamapps/common/SnowRunner/SnowRunner.app}"
 FW="$APP/Contents/Frameworks"
 LIB="$FW/lib_MR2_SpinTires.dylib"
+if grep -q "SnowCamReset loaded (macOS)" "$LIB" 2>/dev/null; then
+  LIB="$FW/lib_MR2_SpinTires_snowcam_next.dylib"
+fi
 
 cmake --build build-mac
 

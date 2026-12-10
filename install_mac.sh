@@ -20,6 +20,12 @@ SRC_CORE="$HERE/snowmap_core.dylib"
 
 is_ours() { grep -q "SnowMap loaded (macOS)" "$1" 2>/dev/null; }
 
+CHAINED="$FW/lib_MR2_SpinTires_snowcam_next.dylib"
+if grep -q "SnowCamReset loaded (macOS)" "$LIB" 2>/dev/null; then
+  [ -f "$CHAINED" ] || { echo "SnowCamReset backup missing: $CHAINED. Verify game files in Steam."; exit 1; }
+  LIB="$CHAINED"
+fi
+
 if [ ! -f "$LIB" ]; then
   echo "Game library not found: $LIB"
   echo "Usage: $0 [path/to/SnowRunner.app] [--uninstall]"
