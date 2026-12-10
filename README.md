@@ -54,6 +54,8 @@ On first run the mod creates `Bin\SnowMap\` with `options.json` and `snowmap.log
 
 Keys are Windows virtual-key codes in `options.json` (macOS: `kVK_*` key codes, see below).
 
+While the F7 window is open, drag the minimap with the mouse to move it. The new position is saved on release.
+
 Waypoints are the mod's own markers, saved per map in `maps.json`. The game's own map waypoint isn't read.
 Off-screen waypoints stick to the minimap edge, and the distance to the nearest one is shown at the bottom.
 
